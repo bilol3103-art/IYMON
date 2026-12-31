@@ -1,12 +1,25 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "iymon_state_v1";
-  const SURAH_CACHE_KEY = "iymon_surah_cache_v1";
+  const STORAGE_KEY = "iymon_state_v2";
+  const SURAH_CACHE_KEY = "iymon_surah_cache_v2";
+  const AUDIO_DB_NAME = "iymon_audio_db";
+  const AUDIO_STORE = "azan_files";
+  const DEFAULT_AZAN_URLS = [
+    "https://www.islamcan.com/audio/adhan/azan1.mp3",
+    "https://www.islamcan.com/audio/adhan/azan2.mp3"
+  ];
   const PRAYER_KEYS = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
   const QAZO_KEYS = ["fajr", "dhuhr", "asr", "maghrib", "isha", "witr"];
-  const RING_CIRC = 2 * Math.PI * 68; // 427.257
-  const TASBEH_CIRC = 2 * Math.PI * 96; // 603.186
+  const RING_CIRC = 2 * Math.PI * 68;
+  const TASBEH_CIRC = 2 * Math.PI * 96;
+
+  const MONTH_NAMES = {
+    uz: ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"],
+    "uz-cyrl": ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"],
+    en: ["January","February","March","April","May","June","July","August","September","October","November","December"],
+    ru: ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"]
+  };
 
   const TASBEH_PRESETS = [
     { ar: "سُبْحَانَ اللَّهِ", name: "Subhanalloh", uz: "Alloh barcha nuqsonlardan pokdir", en: "Glory be to Allah", ru: "Пречист Аллах" },
@@ -23,6 +36,9 @@
     cityId: "tashkent",
     prayerLog: {},
     qazo: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0, witr: 0 },
+    reminders: { fajr: "silent", dhuhr: "silent", asr: "silent", maghrib: "sound", isha: "silent" },
+    lastTriggered: {},
+    hasCustomAzan: false,
     arSize: 28,
     trSize: 15,
     bookMode: false,
@@ -34,28 +50,35 @@
   let state = loadState();
   let currentScreen = "home";
   let prevScreenForBookmarks = "settings";
+  let prevScreenForReminders = "home";
   let quranTab = "surahs";
   let currentSurahNum = 1;
   let currentSurahAyahs = [];
   let highlightAyahNum = null;
   let currentDuaCat = "all";
   let userLocation = null;
+  let userAddressText = "";
   let qiblaAngle = 240;
   let currentHeading = 0;
   let mosquesList = [...window.IYMON_MOSQUES];
+  let taqvimYear = new Date().getFullYear();
+  let taqvimMonth = new Date().getMonth() + 1;
+  let customAzanUrl = null;
+  let isAzanPlaying = false;
   let toastTimer = null;
   let audioCtx = null;
 
-  /* ==================== HELPERS ==================== */
+  /* ==================== STORAGE & INDEXEDDB ==================== */
   function loadState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("iymon_state_v1");
       if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
       const parsed = JSON.parse(raw);
       return {
         ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
         ...parsed,
         qazo: { ...DEFAULT_STATE.qazo, ...(parsed.qazo || {}) },
+        reminders: { ...DEFAULT_STATE.reminders, ...(parsed.reminders || {}) },
         tasbeh: { ...DEFAULT_STATE.tasbeh, ...(parsed.tasbeh || {}) }
       };
     } catch {
@@ -64,25 +87,52 @@
   }
 
   function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
   }
 
   function loadSurahCache() {
-    try {
-      return JSON.parse(localStorage.getItem(SURAH_CACHE_KEY) || "{}");
-    } catch {
-      return {};
-    }
+    try { return JSON.parse(localStorage.getItem(SURAH_CACHE_KEY) || "{}"); } catch { return {}; }
   }
 
   function saveSurahCache(cache) {
-    try {
-      localStorage.setItem(SURAH_CACHE_KEY, JSON.stringify(cache));
-    } catch {}
+    try { localStorage.setItem(SURAH_CACHE_KEY, JSON.stringify(cache)); } catch {}
   }
 
+  function openAudioDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) { reject(new Error("No IDB")); return; }
+      const req = indexedDB.open(AUDIO_DB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(AUDIO_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveCustomAzanBlob(blob) {
+    const db = await openAudioDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(AUDIO_STORE, "readwrite");
+      tx.objectStore(AUDIO_STORE).put(blob, "mansur_azan");
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function loadCustomAzanBlob() {
+    try {
+      const db = await openAudioDB();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(AUDIO_STORE, "readonly");
+        const req = tx.objectStore(AUDIO_STORE).get("mansur_azan");
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /* ==================== HELPERS ==================== */
   function t(key) {
     const dict = window.IYMON_I18N[state.lang] || window.IYMON_I18N.uz;
     return dict[key] ?? window.IYMON_I18N.uz[key] ?? key;
@@ -142,10 +192,8 @@
     } catch {}
   }
 
-  function vibrate(ms = 18) {
-    try {
-      if (navigator.vibrate) navigator.vibrate(ms);
-    } catch {}
+  function vibrate(ms = 16) {
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch {}
   }
 
   function escapeHtml(s) {
@@ -165,8 +213,10 @@
       currentScreen = name;
     }
     if (name === "quran") renderQuranList();
-    if (name === "masjid") renderMasjids();
-    if (name === "qibla") updateQiblaView();
+    if (name === "taqvim") loadAndRenderTaqvim(false);
+    if (name === "reminders") renderReminders();
+    if (name === "masjid") { renderMasjids(); if (!userLocation) locateNearestMasjids(true); }
+    if (name === "qibla") { updateQiblaView(); if (!userLocation) silentlyGetGPS(() => updateQiblaView()); }
     if (name === "names") renderNames();
     if (name === "duas") renderDuas();
     if (name === "tasbeh") renderTasbeh();
@@ -180,7 +230,7 @@
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", state.theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = state.theme === "dark" ? "#04162f" : "#0b4f9c";
+    if (meta) meta.content = state.theme === "dark" ? "#061b35" : "#0b3c75";
     const toggle = document.getElementById("toggle-dark-mode");
     if (toggle) toggle.checked = state.theme === "dark";
     const lbl = document.getElementById("theme-state-label");
@@ -189,17 +239,15 @@
 
   function applyTranslations() {
     document.documentElement.lang = state.lang === "uz-cyrl" ? "uz-Cyrl" : state.lang;
-    document.querySelectorAll("[data-i18n]").forEach((el) => {
-      el.textContent = t(el.dataset.i18n);
-    });
-    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
-      el.placeholder = t(el.dataset.i18nPlaceholder);
-    });
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
     updateHomeHeader();
     populateCitySelect();
     applyTheme();
     updateBookmarksCountLabel();
     if (currentScreen === "quran") renderQuranList();
+    if (currentScreen === "taqvim") loadAndRenderTaqvim(false);
+    if (currentScreen === "reminders") renderReminders();
     if (currentScreen === "names") { renderNamesChips(); renderNames(); }
     if (currentScreen === "duas") { renderDuaCats(); renderDuas(); }
     if (currentScreen === "tasbeh") renderTasbeh();
@@ -209,38 +257,41 @@
     if (currentScreen === "bookmarks") renderBookmarks();
   }
 
-  /* ==================== HOME HEADER: PRAYER RING (LEFT) + CHECKLIST (RIGHT) ==================== */
+  /* ==================== HOME HEADER + LIVE ISLOM.UZ SYNC + REMINDER CHECK ==================== */
+  function syncCityPrayerTimes() {
+    const city = getCity();
+    if (!city.region) return;
+    const now = new Date();
+    window.IYMON_PRAYER.syncTodayFromIslomUz(city).then(() => updateHomeHeader()).catch(() => {});
+    window.IYMON_PRAYER.syncMonthlyFromIslomUz(city, now.getFullYear(), now.getMonth() + 1, false).then(() => updateHomeHeader()).catch(() => {});
+  }
+
   function updateHomeHeader() {
     const city = getCity();
     const now = new Date();
-    const info = window.IYMON_PRAYER.getNextPrayerInfo(now, city.lat, city.lng, city.tz);
+    const info = window.IYMON_PRAYER.getNextPrayerInfo(now, city);
 
-    // Update left ring
     document.getElementById("next-prayer-name").textContent = t(`prayer_${info.nextKey}`);
     document.getElementById("next-prayer-time").textContent = info.nextPrayer.time;
     document.getElementById("next-prayer-countdown").textContent = info.countdown;
+    document.getElementById("prayer-source-tag").textContent = info.source === "islom.uz" ? "islom.uz" : (city.name[state.lang] || city.name.uz);
 
     const ring = document.getElementById("prayer-ring-progress");
-    const offset = RING_CIRC * (1 - info.progress);
     ring.style.strokeDasharray = `${RING_CIRC}`;
-    ring.style.strokeDashoffset = `${offset}`;
+    ring.style.strokeDashoffset = `${RING_CIRC * (1 - info.progress)}`;
 
-    // Position glowing dot on ring tip
     const angle = info.progress * 2 * Math.PI;
     const dot = document.getElementById("prayer-ring-dot");
     dot.setAttribute("cx", (80 + 68 * Math.cos(angle)).toFixed(2));
     dot.setAttribute("cy", (80 + 68 * Math.sin(angle)).toFixed(2));
 
-    // Update right checklist
     const todayKey = getTodayKey();
     const dayLog = state.prayerLog[todayKey] || {};
-    const listEl = document.getElementById("prayer-checklist");
-    listEl.innerHTML = info.prayers.map((p) => {
+    document.getElementById("prayer-checklist").innerHTML = info.prayers.map((p) => {
       const status = dayLog[p.key] || null;
-      const isNext = p.key === info.nextKey;
       const cls = [
         "p-check-row",
-        isNext ? "is-next" : "",
+        p.key === info.nextKey ? "is-next" : "",
         status === "prayed" ? "is-prayed" : "",
         status === "missed" ? "is-missed" : ""
       ].filter(Boolean).join(" ");
@@ -259,6 +310,7 @@
     }).join("");
 
     updateHomeQazoBadge();
+    checkPrayerReminders(now, info.prayers);
   }
 
   function togglePrayerStatus(prayerKey, newStatus) {
@@ -267,17 +319,16 @@
     const prev = state.prayerLog[todayKey][prayerKey] || null;
     const next = prev === newStatus ? null : newStatus;
 
-    // Sync cleanly with Qazo tracker (prevent double counting!)
     if (prev !== "missed" && next === "missed") {
       state.qazo[prayerKey] = (state.qazo[prayerKey] || 0) + 1;
       showToast(`${t("prayer_" + prayerKey)} ${t("missed_toast")}`);
-      vibrate(25);
+      vibrate(22);
     } else if (prev === "missed" && next !== "missed") {
       state.qazo[prayerKey] = Math.max(0, (state.qazo[prayerKey] || 0) - 1);
       showToast(`${t("prayer_" + prayerKey)} — ${next === "prayed" ? t("prayed_toast") : t("unmarked_toast")}`);
     } else if (next === "prayed") {
       showToast(`${t("prayer_" + prayerKey)} ${t("prayed_toast")}`);
-      vibrate(12);
+      vibrate(10);
     } else {
       showToast(`${t("prayer_" + prayerKey)} — ${t("unmarked_toast")}`);
     }
@@ -300,8 +351,7 @@
 
   function showPrayerTimesModal() {
     const city = getCity();
-    const cityName = city.name[state.lang] || city.name.uz;
-    const data = window.IYMON_PRAYER.calculateTimes(new Date(), city.lat, city.lng, city.tz);
+    const data = window.IYMON_PRAYER.calculateTimes(new Date(), city);
     const rows = data.prayers.map((p) => `
       <div style="display:flex;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--border);font-size:15px;">
         <strong>${t("prayer_" + p.key)}</strong>
@@ -309,19 +359,162 @@
       </div>
     `).join("");
     openModal(`
-      <h2 class="modal-title">${escapeHtml(cityName)}</h2>
-      <p class="modal-sub">${new Date().toLocaleDateString(state.lang === "ru" ? "ru-RU" : state.lang === "en" ? "en-US" : "uz-UZ")}</p>
-      <div style="background:var(--surface-alt);border-radius:14px;overflow:hidden;margin-top:8px;">
-        ${rows}
-      </div>
+      <h2 class="modal-title">${escapeHtml(city.name[state.lang] || city.name.uz)}</h2>
+      <p class="modal-sub">${data.source === "islom.uz" ? "islom.uz" : new Date().toLocaleDateString()}</p>
+      <div style="background:var(--surface-alt);border-radius:10px;overflow:hidden;">${rows}</div>
     `);
   }
 
-  /* ==================== QUR'ON MODULE (114 SURAHS, 30 JUZ, FONT SIZE, BOOK MODE, BOOKMARKS) ==================== */
+  /* ==================== TAQVIM (MONTHLY PRAYER CALENDAR) ==================== */
+  async function loadAndRenderTaqvim(forceRefresh) {
+    const city = getCity();
+    document.getElementById("taqvim-city-sub").textContent = city.name[state.lang] || city.name.uz;
+    const months = MONTH_NAMES[state.lang] || MONTH_NAMES.uz;
+    document.getElementById("taqvim-month-label").textContent = `${months[taqvimMonth - 1]} ${taqvimYear}`;
+    const tbody = document.getElementById("taqvim-tbody");
+    const srcLbl = document.getElementById("taqvim-source-label");
+
+    const now = new Date();
+    const daysInMonth = new Date(taqvimYear, taqvimMonth, 0).getDate();
+    let rows = [];
+    let sourceLabel = city.region ? "islom.uz" : "Hanafiy";
+
+    try {
+      const apiRes = await window.IYMON_PRAYER.syncMonthlyFromIslomUz(city, taqvimYear, taqvimMonth, forceRefresh);
+      if (apiRes && apiRes.rows && apiRes.rows.length) {
+        rows = apiRes.rows;
+        sourceLabel = "islom.uz";
+      }
+    } catch {
+      sourceLabel = "Hanafiy (oflayn)";
+    }
+
+    if (!rows.length) {
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dt = new Date(taqvimYear, taqvimMonth - 1, d);
+        const calc = window.IYMON_PRAYER.calculateTimes(dt, city);
+        rows.push({ day: d, ...calc });
+      }
+    }
+
+    srcLbl.textContent = sourceLabel;
+    tbody.innerHTML = rows.map((r) => {
+      const dayNum = Number(r.day);
+      const dt = new Date(taqvimYear, taqvimMonth - 1, dayNum);
+      const isToday = dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth() && dt.getDate() === now.getDate();
+      const isFriday = dt.getDay() === 5;
+      const byKey = {};
+      r.prayers.forEach((p) => { byKey[p.key] = p.time; });
+      return `
+        <tr class="${isToday ? "is-today" : isFriday ? "is-friday" : ""}">
+          <td><strong>${dayNum}</strong></td>
+          <td>${byKey.fajr}</td>
+          <td>${r.sunrise || "—"}</td>
+          <td>${byKey.dhuhr}</td>
+          <td>${byKey.asr}</td>
+          <td>${byKey.maghrib}</td>
+          <td>${byKey.isha}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  /* ==================== REMINDERS & MANSUR AZ-ZAHRONIY AZAN ==================== */
+  function renderReminders() {
+    const city = getCity();
+    const today = window.IYMON_PRAYER.calculateTimes(new Date(), city);
+    const listEl = document.getElementById("reminders-list");
+    listEl.innerHTML = today.prayers.map((p) => {
+      const mode = state.reminders[p.key] || "off";
+      return `
+        <div class="rem-card">
+          <div class="rem-row-top">
+            <strong>${t("prayer_" + p.key)}</strong>
+            <span>${p.time}</span>
+          </div>
+          <div class="rem-mode-group">
+            <button type="button" class="rem-mode-btn ${mode === "off" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="off">${t("rem_off")}</button>
+            <button type="button" class="rem-mode-btn ${mode === "silent" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="silent">${t("rem_silent")}</button>
+            <button type="button" class="rem-mode-btn ${mode === "sound" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="sound">${t("rem_sound")}</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const playBtn = document.getElementById("btn-play-azan");
+    playBtn.textContent = isAzanPlaying ? t("azan_stop") : t("azan_play");
+    if (state.hasCustomAzan) {
+      document.getElementById("azan-status-text").textContent = t("azan_custom_saved");
+    }
+  }
+
+  async function playAzanAudio() {
+    const audio = document.getElementById("azan-audio");
+    if (isAzanPlaying) {
+      audio.pause();
+      audio.currentTime = 0;
+      isAzanPlaying = false;
+      renderReminders();
+      return;
+    }
+
+    if (!customAzanUrl) {
+      const blob = await loadCustomAzanBlob();
+      if (blob) customAzanUrl = URL.createObjectURL(blob);
+    }
+
+    const sources = customAzanUrl ? [customAzanUrl, ...DEFAULT_AZAN_URLS] : [...DEFAULT_AZAN_URLS];
+    let idx = 0;
+    const tryPlay = () => {
+      if (idx >= sources.length) {
+        isAzanPlaying = false;
+        showToast(t("azan_desc"));
+        renderReminders();
+        return;
+      }
+      audio.src = sources[idx++];
+      audio.play().then(() => {
+        isAzanPlaying = true;
+        renderReminders();
+      }).catch(() => tryPlay());
+    };
+    audio.onended = () => { isAzanPlaying = false; renderReminders(); };
+    audio.onerror = () => tryPlay();
+    tryPlay();
+  }
+
+  function checkPrayerReminders(now, prayers) {
+    const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const todayKey = getTodayKey();
+    prayers.forEach((p) => {
+      const mode = state.reminders[p.key] || "off";
+      if (mode === "off") return;
+      const trigKey = `${todayKey}_${p.key}`;
+      if (p.time === nowHM && now.getSeconds() < 3 && !state.lastTriggered[trigKey]) {
+        state.lastTriggered[trigKey] = true;
+        saveState();
+        const msg = `${t("prayer_" + p.key)} — ${p.time}`;
+        showToast(msg);
+        if (window.Notification && Notification.permission === "granted") {
+          try { new Notification("IYMON", { body: msg, silent: mode === "silent", icon: "./assets/icon.svg" }); } catch {}
+        }
+        if (mode === "sound") playAzanAudio();
+      }
+    });
+  }
+
+  /* ==================== QUR'ON (NO 65:1, PURE LATIN UZ, 1 2 3 BOOK DIGITS, TAP NUMBER TO BOOKMARK) ==================== */
   function getSurahDisplayName(s) {
     if (state.lang === "en") return s.en;
     if (state.lang === "ru") return s.ru;
     return localizeUz(s.name);
+  }
+
+  function formatAyahTranslation(text) {
+    if (!text) return "";
+    if (state.lang === "uz") return window.uzCyrlToLat(text);
+    if (state.lang === "uz-cyrl") return window.uzLatToCyrl(text);
+    return text;
   }
 
   function renderQuranList() {
@@ -331,22 +524,20 @@
     if (quranTab === "surahs") {
       const items = window.IYMON_SURAHS.filter((s) => {
         if (!query) return true;
-        const hay = normalizeText(`${s.n} ${s.name} ${s.en} ${s.ru} ${s.mean} ${s.ar}`);
-        return hay.includes(query);
+        return normalizeText(`${s.n} ${s.name} ${s.en} ${s.ru} ${s.mean} ${s.ar}`).includes(query);
       });
       if (!items.length) {
         listEl.innerHTML = `<div class="empty-state"><strong>${t("no_results")}</strong>${t("try_other_query")}</div>`;
         return;
       }
       listEl.innerHTML = items.map((s) => {
-        const rev = s.type === "M" ? t("meccan") : t("medinan");
         const isBm = state.bookmarks.some((b) => b.type === "surah" && b.surah === s.n);
         return `
           <button class="surah-card" type="button" data-open-surah="${s.n}">
             <span class="surah-num-badge">${s.n}</span>
             <div class="surah-meta">
-              <div class="surah-name">${escapeHtml(getSurahDisplayName(s))} ${isBm ? "★" : ""}</div>
-              <div class="surah-sub">${rev} • ${s.ayahs} ${t("ayah_label")} • ${t("juz_label")} ${s.juz}</div>
+              <div class="surah-name">${escapeHtml(getSurahDisplayName(s))}${isBm ? " ★" : ""}</div>
+              <div class="surah-sub">${s.type === "M" ? t("meccan") : t("medinan")} • ${s.ayahs} ${t("ayah_label")} • ${t("juz_label")} ${s.juz}</div>
             </div>
             <span class="surah-ar">${s.ar}</span>
           </button>
@@ -355,13 +546,8 @@
     } else {
       const items = window.IYMON_JUZ.filter((j) => {
         if (!query) return true;
-        const hay = normalizeText(`${j.j} juz ${j.name}`);
-        return hay.includes(query);
+        return normalizeText(`${j.j} juz ${j.name}`).includes(query);
       });
-      if (!items.length) {
-        listEl.innerHTML = `<div class="empty-state"><strong>${t("no_results")}</strong>${t("try_other_query")}</div>`;
-        return;
-      }
       listEl.innerHTML = items.map((j) => {
         const s1 = window.IYMON_SURAHS[j.startSurah - 1];
         const s2 = window.IYMON_SURAHS[j.endSurah - 1];
@@ -405,28 +591,31 @@
     const cacheKey = `${num}_${getTranslationEdition()}`;
     const cache = loadSurahCache();
 
-    // 1. Cached full surah
+    // Cached full surah (always normalize script to match current app language!)
     if (cache[cacheKey] && cache[cacheKey].length) {
-      currentSurahAyahs = cache[cacheKey];
-      statusEl.classList.add("hidden");
-      renderSurahReader();
-      return;
-    }
-
-    // 2. Embedded offline surah immediately if available
-    const embedded = window.IYMON_OFFLINE_SURAHS[num];
-    if (embedded) {
-      currentSurahAyahs = embedded.map((a) => ({
+      currentSurahAyahs = cache[cacheKey].map((a) => ({
         n: a.n,
         ar: a.ar,
-        tr: state.lang === "en" ? a.en : state.lang === "ru" ? a.ru : localizeUz(a.uz)
+        tr: formatAyahTranslation(a.tr)
       }));
       statusEl.classList.add("hidden");
       renderSurahReader();
       return;
     }
 
-    // 3. Fetch live from AlQuran Cloud API and cache
+    // Embedded offline surahs
+    const embedded = window.IYMON_OFFLINE_SURAHS[num];
+    if (embedded) {
+      currentSurahAyahs = embedded.map((a) => ({
+        n: a.n,
+        ar: a.ar,
+        tr: state.lang === "en" ? a.en : state.lang === "ru" ? a.ru : formatAyahTranslation(a.uz)
+      }));
+      statusEl.classList.add("hidden");
+      renderSurahReader();
+      return;
+    }
+
     statusEl.textContent = t("loading_surah");
     statusEl.classList.remove("hidden");
     contentEl.innerHTML = `<div class="empty-state">${t("loading_surah")}</div>`;
@@ -438,32 +627,24 @@
       const json = await resp.json();
       const arList = json.data[0].ayahs;
       const trList = json.data[1].ayahs;
-      const built = arList.map((a, idx) => ({
+      const rawBuilt = arList.map((a, idx) => ({
         n: a.numberInSurah,
         ar: a.text,
-        tr: trList[idx] ? (state.lang === "uz-cyrl" ? window.uzLatToCyrl(trList[idx].text) : trList[idx].text) : ""
+        tr: trList[idx] ? trList[idx].text : ""
       }));
-      currentSurahAyahs = built;
-      cache[cacheKey] = built;
+      cache[cacheKey] = rawBuilt;
       saveSurahCache(cache);
-      statusEl.textContent = t("online_cached");
-      setTimeout(() => statusEl.classList.add("hidden"), 2500);
+      currentSurahAyahs = rawBuilt.map((a) => ({
+        n: a.n,
+        ar: a.ar,
+        tr: formatAyahTranslation(a.tr)
+      }));
+      statusEl.classList.add("hidden");
       renderSurahReader();
     } catch {
       currentSurahAyahs = [];
       statusEl.textContent = t("offline_notice");
-      contentEl.innerHTML = `
-        <div class="mushaf-page" style="text-align:center;">
-          <div class="mushaf-header-frame">
-            <h2>${meta.ar}</h2>
-            <p>${escapeHtml(getSurahDisplayName(meta))} • ${meta.ayahs} ${t("ayah_label")}</p>
-          </div>
-          <p class="empty-state" style="padding:18px 10px;">
-            <strong>${escapeHtml(t("offline_notice"))}</strong>
-            ${escapeHtml(localizeUz("Al-Fotiha, Az-Zuho, Ash-Sharh, Al-Qadr, Al-Asr, Al-Fil, Quraysh, Al-Mo'un, Al-Kavsar, Al-Kofirun, An-Nasr, Al-Masad, Al-Ixlos, Al-Falaq, An-Nos suralari doim oflayn ochiladi."))}
-          </p>
-        </div>
-      `;
+      contentEl.innerHTML = `<div class="mushaf-page" style="text-align:center;"><div class="mushaf-header-frame"><h2>${meta.ar}</h2><p>${escapeHtml(getSurahDisplayName(meta))}</p></div><p class="empty-state">${escapeHtml(t("offline_notice"))}</p></div>`;
     }
   }
 
@@ -484,17 +665,14 @@
     if (!currentSurahAyahs.length) return;
 
     const showBismillah = currentSurahNum !== 1 && currentSurahNum !== 9;
-    const bismillahHtml = showBismillah
-      ? `<div class="bismillah-banner">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>`
-      : "";
+    const bismillahHtml = showBismillah ? `<div class="bismillah-banner">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>` : "";
 
     if (state.bookMode) {
-      // Book / Mushaf continuous reading mode
+      // Book mode with regular Uzbek digits 1 2 3 — tapping number bookmarks ayah!
       const spans = currentSurahAyahs.map((a) => {
         const bm = isAyahBookmarked(currentSurahNum, a.n);
-        return `<span class="mushaf-ayah-span ${bm ? "bookmarked" : ""}" data-bm-ayah="${a.n}">${a.ar}</span><span class="ayah-end-mark">﴿${toArabicDigits(a.n)}﴾</span> `;
+        return `<span class="mushaf-ayah-span ${bm ? "bookmarked" : ""}">${a.ar}</span><button type="button" class="ayah-end-mark ${bm ? "bookmarked" : ""}" data-bm-ayah="${a.n}" aria-label="Oyat ${a.n}">${a.n}</button> `;
       }).join("");
-
       const trBlock = state.showTranslation
         ? `<div class="mushaf-translations">${currentSurahAyahs.map((a) => `<div><strong>${a.n}.</strong> ${escapeHtml(a.tr)}</div>`).join("")}</div>`
         : "";
@@ -505,25 +683,25 @@
             <h2>${meta.ar}</h2>
             <p>${escapeHtml(getSurahDisplayName(meta))} • ${meta.ayahs} ${t("ayah_label")}</p>
           </div>
-          ${showBismillah ? `<div style="text-align:center;font-family:'Amiri',serif;font-size:26px;color:var(--accent-text);margin-bottom:12px;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>` : ""}
+          ${showBismillah ? `<div class="bismillah-banner" style="font-size:24px;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>` : ""}
           <div class="mushaf-flow">${spans}</div>
           ${trBlock}
         </div>
       `;
     } else {
-      // Ayah-by-ayah cards with bookmark buttons
+      // List mode: clean ayah number ONLY (no "65:1"!), tapping number bookmarks ayah!
       const cards = currentSurahAyahs.map((a) => {
         const bm = isAyahBookmarked(currentSurahNum, a.n);
         const hl = highlightAyahNum === a.n ? "highlight" : "";
         return `
           <article class="ayah-card ${hl}" id="ayah-${a.n}">
             <div class="ayah-top">
-              <span class="ayah-num">${currentSurahNum}:${a.n}</span>
+              <button type="button" class="ayah-num ${bm ? "bookmarked" : ""}" data-bm-ayah="${a.n}" title="Xatcho'plarga saqlash">${a.n}${bm ? " ★" : ""}</button>
               <div class="ayah-actions">
                 <button class="mini-icon-btn ${bm ? "active" : ""}" type="button" data-bm-ayah="${a.n}" aria-label="Xatcho'p">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 </button>
-                <button class="mini-icon-btn" type="button" data-copy-ayah="${a.n}" aria-label="Nusxa olish">
+                <button class="mini-icon-btn" type="button" data-copy-ayah="${a.n}" aria-label="Nusxa">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 </button>
               </div>
@@ -538,16 +716,12 @@
 
     if (highlightAyahNum) {
       setTimeout(() => {
-        const target = document.getElementById(`ayah-${highlightAyahNum}`);
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+        const el = document.getElementById(`ayah-${highlightAyahNum}`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 120);
     } else {
       contentEl.scrollTop = 0;
     }
-  }
-
-  function toArabicDigits(num) {
-    return String(num).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]);
   }
 
   function isAyahBookmarked(surah, ayah) {
@@ -556,8 +730,7 @@
 
   function updateSurahBookmarkBtn() {
     const btn = document.getElementById("btn-bookmark-surah");
-    const active = state.bookmarks.some((b) => b.type === "surah" && b.surah === currentSurahNum);
-    btn.classList.toggle("bookmarked", active);
+    btn.classList.toggle("bookmarked", state.bookmarks.some((b) => b.type === "surah" && b.surah === currentSurahNum));
   }
 
   function toggleSurahBookmark() {
@@ -577,9 +750,7 @@
       });
       showToast(t("surah_bookmarked"));
     }
-    saveState();
-    updateSurahBookmarkBtn();
-    updateBookmarksCountLabel();
+    saveState(); updateSurahBookmarkBtn(); updateBookmarksCountLabel();
   }
 
   function toggleAyahBookmark(ayahNum) {
@@ -596,48 +767,105 @@
         type: "ayah",
         surah: currentSurahNum,
         ayah: ayahNum,
-        title: `${getSurahDisplayName(meta)} ${currentSurahNum}:${ayahNum}`,
+        title: `${getSurahDisplayName(meta)}, ${ayahNum}-${t("ayah_label")}`,
         snippet: ayahObj ? ayahObj.tr : ""
       });
       showToast(t("ayah_bookmarked"));
     }
-    saveState();
-    renderSurahReader();
-    updateBookmarksCountLabel();
+    saveState(); renderSurahReader(); updateBookmarksCountLabel();
   }
 
-  /* ==================== MASJID FINDER ==================== */
+  /* ==================== MASJID: ACCURATE REAL GPS + REVERSE GEOCODING + OVERPASS MIRRORS ==================== */
+  function silentlyGetGPS(cb) {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (cb) cb();
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
+  }
+
+  async function reverseGeocode(lat, lng) {
+    try {
+      const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16&addressdetails=1`);
+      if (!resp.ok) return "";
+      const data = await resp.json();
+      const a = data.address || {};
+      const parts = [a.road || a.neighbourhood, a.suburb || a.city_district, a.city || a.town || a.county].filter(Boolean);
+      return parts.join(", ") || data.display_name || "";
+    } catch {
+      return "";
+    }
+  }
+
+  async function fetchOverpassMosques(lat, lng) {
+    const q = `[out:json][timeout:12];(node["amenity"="place_of_worship"]["religion"="muslim"](around:7000,${lat},${lng});way["amenity"="place_of_worship"]["religion"="muslim"](around:7000,${lat},${lng}););out center 30;`;
+    const mirrors = [
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.kumi.systems/api/interpreter"
+    ];
+    for (const url of mirrors) {
+      try {
+        const resp = await fetch(url, { method: "POST", body: q });
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        const found = (data.elements || []).map((el) => {
+          const tags = el.tags || {};
+          const mLat = el.lat ?? el.center?.lat;
+          const mLng = el.lon ?? el.center?.lon;
+          return {
+            name: tags.name || tags["name:uz"] || tags["name:ru"] || "Masjid",
+            city: tags["addr:city"] || "",
+            addr: [tags["addr:street"], tags["addr:housenumber"]].filter(Boolean).join(" ") || `${mLat.toFixed(4)}, ${mLng.toFixed(4)}`,
+            lat: mLat,
+            lng: mLng
+          };
+        }).filter((x) => x.lat && x.lng);
+        if (found.length) return found;
+      } catch {}
+    }
+    return null;
+  }
+
   function renderMasjids() {
     const query = normalizeText(document.getElementById("masjid-search").value);
     const coords = getActiveCoords();
-    const listEl = document.getElementById("masjid-content");
+    const city = getCity();
+    const locTextEl = document.getElementById("masjid-loc-text");
+    const gmapsBtn = document.getElementById("btn-open-gmaps-masjid");
+
+    if (userLocation) {
+      locTextEl.textContent = userAddressText || `${userLocation.lat.toFixed(5)}, ${userLocation.lng.toFixed(5)}`;
+      gmapsBtn.href = `https://www.google.com/maps/search/masjid/@${userLocation.lat},${userLocation.lng},15z`;
+    } else {
+      locTextEl.textContent = `${city.name[state.lang] || city.name.uz} (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`;
+      gmapsBtn.href = `https://www.google.com/maps/search/masjid/@${coords.lat},${coords.lng},13z`;
+    }
 
     const enriched = mosquesList.map((m) => ({
       ...m,
       distKm: window.IYMON_PRAYER.haversineKm(coords.lat, coords.lng, m.lat, m.lng)
     })).sort((a, b) => a.distKm - b.distKm);
 
-    const filtered = enriched.filter((m) => {
-      if (!query) return true;
-      return normalizeText(`${m.name} ${m.city} ${m.addr}`).includes(query);
-    });
-
+    const filtered = enriched.filter((m) => !query || normalizeText(`${m.name} ${m.city} ${m.addr}`).includes(query));
+    const listEl = document.getElementById("masjid-content");
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty-state"><strong>${t("no_results")}</strong>${t("try_other_query")}</div>`;
       return;
     }
 
-    listEl.innerHTML = filtered.slice(0, 40).map((m, idx) => {
-      const distStr = m.distKm < 1
-        ? `${Math.round(m.distKm * 1000)} ${t("m_away")}`
-        : `${m.distKm.toFixed(1)} ${t("km_away")}`;
+    listEl.innerHTML = filtered.slice(0, 40).map((m) => {
+      const distStr = m.distKm < 1 ? `${Math.round(m.distKm * 1000)} ${t("m_away")}` : `${m.distKm.toFixed(1)} ${t("km_away")}`;
       const mapUrl = `https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lng}#map=16/${m.lat}/${m.lng}`;
       const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${m.lat},${m.lng}`;
       return `
         <div class="masjid-card">
           <div class="masjid-top">
             <div>
-              <div class="masjid-name">${escapeHtml(localizeUz(m.name))} ${idx === 0 && !query ? `<span class="name-match-badge" style="position:static;margin-left:4px;">${t("nearest_badge")}</span>` : ""}</div>
+              <div class="masjid-name">${escapeHtml(localizeUz(m.name))}</div>
               <div class="masjid-addr">${escapeHtml(localizeUz(m.city ? m.city + " • " + m.addr : m.addr))}</div>
             </div>
             <span class="masjid-dist">${distStr}</span>
@@ -651,12 +879,14 @@
     }).join("");
   }
 
-  async function locateNearestMasjids() {
+  function locateNearestMasjids(silent = false) {
     const sub = document.getElementById("masjid-subtitle");
+    const locTextEl = document.getElementById("masjid-loc-text");
     sub.textContent = t("locating");
+    locTextEl.textContent = t("locating");
 
     if (!navigator.geolocation) {
-      sub.textContent = t("located_fallback");
+      sub.textContent = t("loc_denied");
       renderMasjids();
       return;
     }
@@ -664,48 +894,32 @@
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        try {
-          const { lat, lng } = userLocation;
-          const q = `[out:json][timeout:12];(node["amenity"="place_of_worship"]["religion"="muslim"](around:6000,${lat},${lng});way["amenity"="place_of_worship"]["religion"="muslim"](around:6000,${lat},${lng}););out center 25;`;
-          const resp = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: q });
-          if (resp.ok) {
-            const data = await resp.json();
-            const live = (data.elements || []).map((el) => {
-              const tags = el.tags || {};
-              return {
-                name: tags.name || tags["name:uz"] || tags["name:ru"] || "Masjid",
-                city: tags["addr:city"] || "",
-                addr: tags["addr:street"] || `${(el.lat || el.center?.lat).toFixed(4)}, ${(el.lon || el.center?.lon).toFixed(4)}`,
-                lat: el.lat || el.center?.lat,
-                lng: el.lon || el.center?.lon
-              };
-            }).filter((x) => x.lat && x.lng);
-            if (live.length) mosquesList = live;
-          }
-        } catch {}
+        const [addr, live] = await Promise.all([
+          reverseGeocode(userLocation.lat, userLocation.lng),
+          fetchOverpassMosques(userLocation.lat, userLocation.lng)
+        ]);
+        if (addr) userAddressText = addr;
+        if (live && live.length) mosquesList = live;
         sub.textContent = t("located_ok");
-        showToast(t("located_ok"));
+        if (!silent) showToast(t("located_ok"));
         renderMasjids();
       },
       () => {
-        sub.textContent = t("located_fallback");
+        sub.textContent = t("loc_denied");
         renderMasjids();
       },
-      { enableHighAccuracy: true, timeout: 7000 }
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 }
     );
   }
 
-  /* ==================== QIBLA COMPASS ==================== */
+  /* ==================== QIBLA COMPASS (WITH DRAG ROTATION FOR LAPTOP & SENSOR FOR PHONE) ==================== */
   function drawCompassTicks() {
     const g = document.getElementById("cmp-ticks");
     if (!g || g.children.length) return;
     let html = "";
     for (let i = 0; i < 72; i++) {
       const major = i % 9 === 0;
-      const deg = i * 5;
-      const y1 = major ? 24 : 26;
-      const y2 = major ? 34 : 31;
-      html += `<line x1="150" y1="${y1}" x2="150" y2="${y2}" stroke="${major ? "var(--accent)" : "var(--border)"}" stroke-width="${major ? 2.5 : 1.2}" transform="rotate(${deg} 150 150)"/>`;
+      html += `<line x1="150" y1="${major ? 24 : 26}" x2="150" y2="${major ? 34 : 31}" stroke="${major ? "var(--accent)" : "var(--border)"}" stroke-width="${major ? 2 : 1}" transform="rotate(${i * 5} 150 150)"/>`;
     }
     g.innerHTML = html;
   }
@@ -716,7 +930,6 @@
     const city = getCity();
     qiblaAngle = window.IYMON_PRAYER.qiblaBearing(coords.lat, coords.lng);
     const dist = window.IYMON_PRAYER.distanceToKaaba(coords.lat, coords.lng);
-
     document.getElementById("qibla-city-label").textContent = userLocation ? "GPS" : (city.name[state.lang] || city.name.uz);
     document.getElementById("qibla-angle-val").textContent = `${Math.round(qiblaAngle)}°`;
     document.getElementById("qibla-distance-val").textContent = `${Math.round(dist).toLocaleString("ru-RU")} km`;
@@ -724,16 +937,15 @@
   }
 
   function applyCompassRotation(heading) {
-    currentHeading = (heading + 360) % 360;
-    const dial = document.getElementById("compass-dial");
-    const needle = document.getElementById("qibla-needle");
-    dial.style.transform = `rotate(${-currentHeading}deg)`;
-    needle.style.transform = `rotate(${qiblaAngle}deg)`;
+    currentHeading = ((heading % 360) + 360) % 360;
+    document.getElementById("compass-dial").style.transform = `rotate(${-currentHeading}deg)`;
+    document.getElementById("qibla-needle").style.transform = `rotate(${qiblaAngle}deg)`;
     document.getElementById("qibla-heading-val").textContent = `${Math.round(currentHeading)}°`;
+    document.getElementById("qibla-sim-slider").value = Math.round(currentHeading);
 
     const diff = Math.abs((((qiblaAngle - currentHeading) + 540) % 360) - 180);
     const pill = document.getElementById("qibla-status-pill");
-    if (diff <= 6) {
+    if (diff <= 5) {
       pill.textContent = t("qibla_aligned");
       pill.classList.add("aligned");
     } else {
@@ -742,24 +954,55 @@
     }
   }
 
+  function wireCompassDrag() {
+    const stage = document.getElementById("compass-stage");
+    let dragging = false;
+    let startAngle = 0;
+    let startHeading = 0;
+
+    const pointerAngle = (e) => {
+      const rect = stage.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      return Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+    };
+
+    stage.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      startAngle = pointerAngle(e);
+      startHeading = currentHeading;
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const delta = pointerAngle(e) - startAngle;
+      applyCompassRotation(startHeading - delta);
+    });
+    stage.addEventListener("pointerup", () => { dragging = false; });
+    stage.addEventListener("pointercancel", () => { dragging = false; });
+  }
+
   function enableCompassSensor() {
     if (typeof DeviceOrientationEvent === "undefined") {
       showToast(t("sensor_unsupported"));
       return;
     }
     const startListening = () => {
+      let received = false;
       const handler = (e) => {
         const heading = e.webkitCompassHeading ?? (e.alpha != null ? 360 - e.alpha : null);
         if (heading != null) {
+          received = true;
           applyCompassRotation(heading);
-          document.getElementById("qibla-sim-slider").value = Math.round((heading + 360) % 360);
         }
       };
       window.addEventListener("deviceorientationabsolute", handler, true);
       window.addEventListener("deviceorientation", handler, true);
+      setTimeout(() => {
+        if (!received) showToast(t("sensor_unsupported"));
+      }, 1500);
       showToast(t("sensor_active"));
     };
-
     if (typeof DeviceOrientationEvent.requestPermission === "function") {
       DeviceOrientationEvent.requestPermission()
         .then((res) => (res === "granted" ? startListening() : showToast(t("sensor_unsupported"))))
@@ -769,10 +1012,10 @@
     }
   }
 
-  /* ==================== ALLOH (99 NAMES) WITH SMART SEMANTIC SEARCH ==================== */
+  /* ==================== ALLOH (ALLOH #1 + 99 NAMES, SMART SEARCH) ==================== */
   const SEARCH_STOPWORDS = new Set([
-    "menga", "men", "meni", "uchun", "kerak", "ber", "beruvchi", "bormi", "qaysi", "ismi", "alloh", "allah", "bilan", "va", "ham", "yoq", "juda",
-    "мне", "нужно", "нужен", "нужна", "хочу", "дай", "имя", "аллаха", "для", "и", "что",
+    "menga", "men", "meni", "uchun", "kerak", "ber", "beruvchi", "bormi", "qaysi", "ismi", "bilan", "va", "ham", "yoq", "juda",
+    "мне", "нужно", "нужен", "нужна", "хочу", "дай", "имя", "для", "и", "что",
     "i", "me", "my", "need", "want", "for", "name", "of", "the", "to", "a", "is", "help", "give"
   ]);
 
@@ -788,25 +1031,22 @@
       : state.lang === "en"
         ? ["wealth money", "healing", "peace", "forgiveness", "love", "knowledge"]
         : ["pul boylik", "shifo", "tinchlik", "kechirish", "sevgi", "ilm", "qarz"];
-    const el = document.getElementById("names-chips");
-    el.innerHTML = chips.map((c) => `<button class="chip" type="button" data-name-chip="${escapeHtml(c)}">${escapeHtml(localizeUz(c))}</button>`).join("");
+    document.getElementById("names-chips").innerHTML = chips.map((c) =>
+      `<button class="chip" type="button" data-name-chip="${escapeHtml(c)}">${escapeHtml(localizeUz(c))}</button>`
+    ).join("");
   }
 
   function scoreName(item, tokens, fullQuery) {
     const kw = normalizeText(item.kw);
     const main = normalizeText(`${item.tr} ${item.uz} ${item.en} ${item.ru} ${item.desc}`);
     let score = 0;
-
     if (fullQuery && main.includes(fullQuery)) score += 12;
     if (fullQuery && kw.includes(fullQuery)) score += 10;
-
     for (const tok of tokens) {
       if (tok.length < 2) continue;
-      // Direct keyword hit (highest semantic relevance!)
-      const kwWords = kw.split(" ");
-      for (const w of kwWords) {
+      for (const w of kw.split(" ")) {
         if (w === tok) score += 10;
-        else if (w.startsWith(tok) || tok.startsWith(w) && w.length >= 3) score += 7;
+        else if (w.startsWith(tok) || (tok.startsWith(w) && w.length >= 3)) score += 7;
         else if (tok.length >= 4 && w.includes(tok)) score += 5;
       }
       if (main.includes(tok)) score += 4;
@@ -815,10 +1055,8 @@
   }
 
   function renderNames() {
-    const raw = document.getElementById("names-search").value.trim();
-    const norm = normalizeText(raw);
+    const norm = normalizeText(document.getElementById("names-search").value.trim());
     const listEl = document.getElementById("names-list");
-
     let items = window.IYMON_NAMES_99.map((item) => ({ item, score: 0 }));
 
     if (norm) {
@@ -837,8 +1075,7 @@
 
     listEl.innerHTML = items.map(({ item, score }) => `
       <button class="name-card ${score > 0 ? "matched" : ""}" type="button" data-open-name="${item.n}">
-        <span class="name-idx">${item.n}</span>
-        ${score > 0 ? `<span class="name-match-badge">${t("match_label")}</span>` : ""}
+        ${item.n > 0 ? `<span class="name-idx">${item.n}</span>` : ""}
         <div class="name-ar">${item.ar}</div>
         <div class="name-translit">${escapeHtml(localizeUz(item.tr))}</div>
         <div class="name-meaning">${escapeHtml(getNameMeaning(item))}</div>
@@ -849,23 +1086,19 @@
   function openNameModal(n) {
     const item = window.IYMON_NAMES_99.find((x) => x.n === n);
     if (!item) return;
-    const kwList = item.kw.split(" ").slice(0, 8);
+    const kwList = item.kw.split(" ").slice(0, 7);
     openModal(`
       <div class="modal-ar">${item.ar}</div>
-      <h2 class="modal-title">${item.n}. ${escapeHtml(localizeUz(item.tr))}</h2>
+      <h2 class="modal-title">${item.n > 0 ? item.n + ". " : ""}${escapeHtml(localizeUz(item.tr))}</h2>
       <p class="modal-sub">${escapeHtml(getNameMeaning(item))}</p>
       <div class="modal-text">${escapeHtml(localizeUz(item.desc))}</div>
-      <div style="margin-top:14px;font-size:12px;font-weight:700;color:var(--text-muted);">${t("keywords_title")}</div>
-      <div class="modal-keywords">
-        ${kwList.map((k) => `<span class="modal-kw">${escapeHtml(localizeUz(k))}</span>`).join("")}
-      </div>
+      <div class="modal-keywords">${kwList.map((k) => `<span class="modal-kw">${escapeHtml(localizeUz(k))}</span>`).join("")}</div>
     `);
   }
 
   /* ==================== 100 DUAS ==================== */
   function renderDuaCats() {
-    const el = document.getElementById("duas-categories");
-    el.innerHTML = window.IYMON_DUA_CATS.map((c) => {
+    document.getElementById("duas-categories").innerHTML = window.IYMON_DUA_CATS.map((c) => {
       const label = state.lang === "en" ? c.en : state.lang === "ru" ? c.ru : localizeUz(c.uz);
       return `<button class="chip ${currentDuaCat === c.id ? "active" : ""}" type="button" data-dua-cat="${c.id}">${escapeHtml(label)}</button>`;
     }).join("");
@@ -873,19 +1106,16 @@
 
   function renderDuas() {
     const query = normalizeText(document.getElementById("duas-search").value);
-    const listEl = document.getElementById("duas-list");
-
     const filtered = window.IYMON_DUAS_100.filter((d) => {
       if (currentDuaCat !== "all" && d.cat !== currentDuaCat) return false;
       if (!query) return true;
       return normalizeText(`${d.n} ${d.t} ${d.tr} ${d.uz} ${d.cat} ${d.src}`).includes(query);
     });
-
+    const listEl = document.getElementById("duas-list");
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty-state"><strong>${t("no_results")}</strong>${t("try_other_query")}</div>`;
       return;
     }
-
     listEl.innerHTML = filtered.map((d) => {
       const catObj = window.IYMON_DUA_CATS.find((c) => c.id === d.cat);
       const catLabel = catObj ? (state.lang === "en" ? catObj.en : state.lang === "ru" ? catObj.ru : localizeUz(catObj.uz)) : d.cat;
@@ -901,7 +1131,7 @@
               <button class="mini-icon-btn ${bm ? "active" : ""}" type="button" data-bm-dua="${d.n}" aria-label="Xatcho'p">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
               </button>
-              <button class="mini-icon-btn" type="button" data-copy-dua="${d.n}" aria-label="Nusxa olish">
+              <button class="mini-icon-btn" type="button" data-copy-dua="${d.n}" aria-label="Nusxa">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
               </button>
             </div>
@@ -924,29 +1154,19 @@
       state.bookmarks.splice(idx, 1);
       showToast(t("dua_unbookmarked"));
     } else if (dua) {
-      state.bookmarks.unshift({
-        id,
-        type: "dua",
-        dua: num,
-        title: localizeUz(dua.t),
-        snippet: localizeUz(dua.uz)
-      });
+      state.bookmarks.unshift({ id, type: "dua", dua: num, title: localizeUz(dua.t), snippet: localizeUz(dua.uz) });
       showToast(t("dua_bookmarked"));
     }
-    saveState();
-    renderDuas();
-    updateBookmarksCountLabel();
+    saveState(); renderDuas(); updateBookmarksCountLabel();
   }
 
   /* ==================== TASBEH ==================== */
   function renderTasbeh() {
     const tb = state.tasbeh;
     const preset = TASBEH_PRESETS[tb.presetIdx] || TASBEH_PRESETS[0];
-
-    document.getElementById("tasbeh-presets").innerHTML = TASBEH_PRESETS.map((p, i) => `
-      <button class="chip ${i === tb.presetIdx ? "active" : ""}" type="button" data-tasbeh-preset="${i}">${escapeHtml(localizeUz(p.name))}</button>
-    `).join("");
-
+    document.getElementById("tasbeh-presets").innerHTML = TASBEH_PRESETS.map((p, i) =>
+      `<button class="chip ${i === tb.presetIdx ? "active" : ""}" type="button" data-tasbeh-preset="${i}">${escapeHtml(localizeUz(p.name))}</button>`
+    ).join("");
     document.getElementById("tasbeh-arabic").textContent = preset.ar;
     document.getElementById("tasbeh-zikr-name").textContent = localizeUz(preset.name);
     document.getElementById("tasbeh-zikr-meaning").textContent = state.lang === "en" ? preset.en : state.lang === "ru" ? preset.ru : localizeUz(preset.uz);
@@ -954,32 +1174,20 @@
     document.getElementById("tasbeh-rounds").textContent = tb.rounds;
     document.getElementById("tasbeh-target-display").textContent = tb.target === 0 ? "∞" : tb.target;
     document.getElementById("tasbeh-total").textContent = tb.total;
-
     const ring = document.getElementById("tasbeh-ring-progress");
     const ratio = tb.target === 0 ? ((tb.count % 33) / 33) : Math.min(1, tb.count / tb.target);
     ring.style.strokeDasharray = `${TASBEH_CIRC}`;
     ring.style.strokeDashoffset = `${TASBEH_CIRC * (1 - ratio)}`;
-
-    document.querySelectorAll(".target-pills .pill-btn").forEach((b) => {
-      b.classList.toggle("active", Number(b.dataset.target) === tb.target);
-    });
+    document.querySelectorAll(".target-pills .pill-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.target) === tb.target));
     document.getElementById("btn-tasbeh-sound").style.opacity = tb.sound ? "1" : "0.45";
   }
 
   function incrementTasbeh() {
     const tb = state.tasbeh;
-    tb.count += 1;
-    tb.total += 1;
-    if (tb.target > 0 && tb.count >= tb.target) {
-      tb.count = 0;
-      tb.rounds += 1;
-      vibrate(45);
-    } else {
-      vibrate(14);
-    }
-    playClickSound();
-    saveState();
-    renderTasbeh();
+    tb.count += 1; tb.total += 1;
+    if (tb.target > 0 && tb.count >= tb.target) { tb.count = 0; tb.rounds += 1; vibrate(40); }
+    else vibrate(12);
+    playClickSound(); saveState(); renderTasbeh();
   }
 
   /* ==================== QAZO ==================== */
@@ -993,9 +1201,9 @@
           <div class="qazo-row-sub">${t("qazo_prayer_sub")}</div>
         </div>
         <div class="qazo-stepper">
-          <button class="step-btn minus" type="button" data-qazo-key="${k}" data-qazo-delta="-1" aria-label="-">−</button>
+          <button class="step-btn minus" type="button" data-qazo-key="${k}" data-qazo-delta="-1">−</button>
           <span class="qazo-count">${state.qazo[k] || 0}</span>
-          <button class="step-btn plus" type="button" data-qazo-key="${k}" data-qazo-delta="1" aria-label="+">+</button>
+          <button class="step-btn plus" type="button" data-qazo-key="${k}" data-qazo-delta="1">+</button>
         </div>
       </div>
     `).join("");
@@ -1017,12 +1225,8 @@
   }
 
   function renderSettings() {
-    document.querySelectorAll(".lang-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.lang === state.lang);
-    });
-    populateCitySelect();
-    applyTheme();
-    updateBookmarksCountLabel();
+    document.querySelectorAll(".lang-btn").forEach((b) => b.classList.toggle("active", b.dataset.lang === state.lang));
+    populateCitySelect(); applyTheme(); updateBookmarksCountLabel();
   }
 
   function renderBookmarks() {
@@ -1040,7 +1244,7 @@
             <div class="bm-title">${escapeHtml(b.title)}</div>
             <div class="bm-snippet">${escapeHtml(b.snippet)}</div>
           </button>
-          <button class="bm-del" type="button" data-bm-del="${escapeHtml(b.id)}" aria-label="O'chirish">×</button>
+          <button class="bm-del" type="button" data-bm-del="${escapeHtml(b.id)}">×</button>
         </div>
       `;
     }).join("");
@@ -1049,170 +1253,144 @@
   function handleShareApp() {
     const url = window.location.href.split("#")[0];
     const text = t("share_message");
-    if (navigator.share) {
-      navigator.share({ title: "IYMON", text, url }).catch(() => {});
-      return;
-    }
+    if (navigator.share) { navigator.share({ title: "IYMON", text, url }).catch(() => {}); return; }
     const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
     openModal(`
       <h2 class="modal-title">${t("set_share_title")}</h2>
       <p class="modal-sub">${t("set_share_desc")}</p>
-      <div class="modal-text" style="word-break:break-all;margin-bottom:14px;">${escapeHtml(url)}</div>
-      <div style="display:flex;flex-direction:column;gap:9px;">
+      <div class="modal-text" style="word-break:break-all;margin-bottom:12px;">${escapeHtml(url)}</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
         <button id="modal-copy-share" class="primary-action-btn" type="button">${t("copy_link")}</button>
-        <a class="outline-btn" style="padding:11px;" href="${tgUrl}" target="_blank" rel="noopener">${t("share_via_telegram")}</a>
+        <a class="outline-btn" style="padding:10px;" href="${tgUrl}" target="_blank" rel="noopener">${t("share_via_telegram")}</a>
       </div>
     `);
-    document.getElementById("modal-copy-share").addEventListener("click", () => {
-      copyText(`${text}\n${url}`, t("share_copied"));
-    });
+    document.getElementById("modal-copy-share").addEventListener("click", () => copyText(`${text}\n${url}`, t("share_copied")));
   }
 
   function copyText(text, toastMsg = t("copied_toast")) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => showToast(toastMsg)).catch(() => fallbackCopy(text, toastMsg));
-    } else {
-      fallbackCopy(text, toastMsg);
-    }
+    } else fallbackCopy(text, toastMsg);
   }
 
   function fallbackCopy(text, toastMsg) {
     const ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
+    ta.value = text; document.body.appendChild(ta); ta.select();
     try { document.execCommand("copy"); } catch {}
-    ta.remove();
-    showToast(toastMsg);
+    ta.remove(); showToast(toastMsg);
   }
 
-  /* ==================== MODAL ==================== */
   function openModal(html) {
     document.getElementById("modal-body").innerHTML = html;
     document.getElementById("modal-overlay").classList.remove("hidden");
   }
-
-  function closeModal() {
-    document.getElementById("modal-overlay").classList.add("hidden");
-  }
+  function closeModal() { document.getElementById("modal-overlay").classList.add("hidden"); }
 
   /* ==================== WIRE EVENTS ==================== */
   function bindEvents() {
-    // Home navigation tiles
-    document.querySelectorAll("[data-open]").forEach((btn) => {
-      btn.addEventListener("click", () => openScreen(btn.dataset.open));
-    });
+    document.querySelectorAll("[data-open]").forEach((btn) => btn.addEventListener("click", () => openScreen(btn.dataset.open)));
+    document.querySelectorAll("[data-back]").forEach((btn) => btn.addEventListener("click", () => openScreen("home")));
 
-    // Back buttons
-    document.querySelectorAll("[data-back]").forEach((btn) => {
-      btn.addEventListener("click", () => openScreen("home"));
-    });
-
-    // Top-right settings gear
     document.getElementById("btn-open-settings").addEventListener("click", () => openScreen("settings"));
+    document.getElementById("btn-open-reminders-top").addEventListener("click", () => { prevScreenForReminders = "home"; openScreen("reminders"); });
+    document.getElementById("btn-open-reminders-set").addEventListener("click", () => { prevScreenForReminders = "settings"; openScreen("reminders"); });
+    document.getElementById("btn-reminders-back").addEventListener("click", () => openScreen(prevScreenForReminders));
 
-    // Home prayer ring click -> full times modal
     document.getElementById("prayer-ring-trigger").addEventListener("click", showPrayerTimesModal);
-
-    // Home right-side prayer checklist delegation
     document.getElementById("prayer-checklist").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-prayer-act]");
+      if (btn) togglePrayerStatus(btn.dataset.prayerKey, btn.dataset.prayerAct);
+    });
+
+    // Taqvim month controls
+    document.getElementById("btn-taqvim-prev").addEventListener("click", () => {
+      taqvimMonth -= 1; if (taqvimMonth < 1) { taqvimMonth = 12; taqvimYear -= 1; }
+      loadAndRenderTaqvim(false);
+    });
+    document.getElementById("btn-taqvim-next").addEventListener("click", () => {
+      taqvimMonth += 1; if (taqvimMonth > 12) { taqvimMonth = 1; taqvimYear += 1; }
+      loadAndRenderTaqvim(false);
+    });
+    document.getElementById("btn-taqvim-refresh").addEventListener("click", () => { loadAndRenderTaqvim(true); showToast("islom.uz"); });
+
+    // Reminders & Azan controls
+    document.getElementById("reminders-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-rem-key]");
       if (!btn) return;
-      togglePrayerStatus(btn.dataset.prayerKey, btn.dataset.prayerAct);
+      state.reminders[btn.dataset.remKey] = btn.dataset.remMode;
+      saveState(); renderReminders();
+    });
+    document.getElementById("btn-play-azan").addEventListener("click", playAzanAudio);
+    document.getElementById("input-azan-file").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        await saveCustomAzanBlob(file);
+        if (customAzanUrl) URL.revokeObjectURL(customAzanUrl);
+        customAzanUrl = URL.createObjectURL(file);
+        state.hasCustomAzan = true;
+        saveState();
+        showToast(t("azan_custom_saved"));
+        renderReminders();
+      } catch {}
+    });
+    document.getElementById("btn-request-notif").addEventListener("click", () => {
+      if (!window.Notification) { showToast(t("rem_notif_denied")); return; }
+      Notification.requestPermission().then((res) => showToast(res === "granted" ? t("rem_notif_ok") : t("rem_notif_denied")));
     });
 
     // Search clear buttons
     document.querySelectorAll("[data-clear]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const input = document.getElementById(btn.dataset.clear);
-        input.value = "";
-        btn.classList.add("hidden");
-        input.dispatchEvent(new Event("input"));
-        input.focus();
+        input.value = ""; btn.classList.add("hidden"); input.dispatchEvent(new Event("input")); input.focus();
       });
     });
-
-    const wireSearchClear = (inputId, onChange) => {
-      const input = document.getElementById(inputId);
-      const clearBtn = document.querySelector(`[data-clear="${inputId}"]`);
-      input.addEventListener("input", () => {
-        clearBtn.classList.toggle("hidden", !input.value);
-        onChange();
-      });
+    const wireSearchClear = (id, fn) => {
+      const input = document.getElementById(id);
+      const clearBtn = document.querySelector(`[data-clear="${id}"]`);
+      input.addEventListener("input", () => { clearBtn.classList.toggle("hidden", !input.value); fn(); });
     };
-
     wireSearchClear("quran-search", renderQuranList);
     wireSearchClear("masjid-search", renderMasjids);
     wireSearchClear("names-search", renderNames);
     wireSearchClear("duas-search", renderDuas);
 
-    // Quran tabs
+    // Quran
     document.querySelectorAll("[data-quran-tab]").forEach((tab) => {
       tab.addEventListener("click", () => {
         document.querySelectorAll("[data-quran-tab]").forEach((x) => x.classList.remove("active"));
-        tab.classList.add("active");
-        quranTab = tab.dataset.quranTab;
-        renderQuranList();
+        tab.classList.add("active"); quranTab = tab.dataset.quranTab; renderQuranList();
       });
     });
-
     document.getElementById("quran-list").addEventListener("click", (e) => {
       const card = e.target.closest("[data-open-surah]");
-      if (!card) return;
-      openSurah(Number(card.dataset.openSurah), card.dataset.openAyah ? Number(card.dataset.openAyah) : null);
+      if (card) openSurah(Number(card.dataset.openSurah), card.dataset.openAyah ? Number(card.dataset.openAyah) : null);
     });
-
-    document.getElementById("btn-quran-bookmarks").addEventListener("click", () => {
-      prevScreenForBookmarks = "quran";
-      openScreen("bookmarks");
-    });
-
-    // Surah Reader toolbar & controls
+    document.getElementById("btn-quran-bookmarks").addEventListener("click", () => { prevScreenForBookmarks = "quran"; openScreen("bookmarks"); });
     document.getElementById("btn-reader-back").addEventListener("click", () => openScreen("quran"));
     document.getElementById("btn-bookmark-surah").addEventListener("click", toggleSurahBookmark);
-    document.getElementById("btn-ar-dec").addEventListener("click", () => {
-      state.arSize = Math.max(18, state.arSize - 2);
-      saveState(); applyReaderFontVars();
-    });
-    document.getElementById("btn-ar-inc").addEventListener("click", () => {
-      state.arSize = Math.min(48, state.arSize + 2);
-      saveState(); applyReaderFontVars();
-    });
-    document.getElementById("btn-tr-dec").addEventListener("click", () => {
-      state.trSize = Math.max(11, state.trSize - 1);
-      saveState(); applyReaderFontVars();
-    });
-    document.getElementById("btn-tr-inc").addEventListener("click", () => {
-      state.trSize = Math.min(26, state.trSize + 1);
-      saveState(); applyReaderFontVars();
-    });
-    document.getElementById("btn-book-mode").addEventListener("click", () => {
-      state.bookMode = !state.bookMode;
-      saveState(); applyReaderFontVars(); renderSurahReader();
-    });
-    document.getElementById("btn-toggle-trans").addEventListener("click", () => {
-      state.showTranslation = !state.showTranslation;
-      saveState(); applyReaderFontVars(); renderSurahReader();
-    });
-    document.getElementById("btn-prev-surah").addEventListener("click", () => {
-      if (currentSurahNum > 1) openSurah(currentSurahNum - 1);
-    });
-    document.getElementById("btn-next-surah").addEventListener("click", () => {
-      if (currentSurahNum < 114) openSurah(currentSurahNum + 1);
-    });
+    document.getElementById("btn-ar-dec").addEventListener("click", () => { state.arSize = Math.max(18, state.arSize - 2); saveState(); applyReaderFontVars(); });
+    document.getElementById("btn-ar-inc").addEventListener("click", () => { state.arSize = Math.min(48, state.arSize + 2); saveState(); applyReaderFontVars(); });
+    document.getElementById("btn-tr-dec").addEventListener("click", () => { state.trSize = Math.max(11, state.trSize - 1); saveState(); applyReaderFontVars(); });
+    document.getElementById("btn-tr-inc").addEventListener("click", () => { state.trSize = Math.min(26, state.trSize + 1); saveState(); applyReaderFontVars(); });
+    document.getElementById("btn-book-mode").addEventListener("click", () => { state.bookMode = !state.bookMode; saveState(); applyReaderFontVars(); renderSurahReader(); });
+    document.getElementById("btn-toggle-trans").addEventListener("click", () => { state.showTranslation = !state.showTranslation; saveState(); applyReaderFontVars(); renderSurahReader(); });
+    document.getElementById("btn-prev-surah").addEventListener("click", () => { if (currentSurahNum > 1) openSurah(currentSurahNum - 1); });
+    document.getElementById("btn-next-surah").addEventListener("click", () => { if (currentSurahNum < 114) openSurah(currentSurahNum + 1); });
     document.getElementById("reader-content").addEventListener("click", (e) => {
       const bm = e.target.closest("[data-bm-ayah]");
       if (bm) { toggleAyahBookmark(Number(bm.dataset.bmAyah)); return; }
       const cp = e.target.closest("[data-copy-ayah]");
       if (cp) {
         const a = currentSurahAyahs.find((x) => x.n === Number(cp.dataset.copyAyah));
-        if (a) copyText(`${a.ar}\n${a.tr} (${currentSurahNum}:${a.n})`);
+        if (a) copyText(`${a.ar}\n${a.tr}`);
       }
     });
 
     // Masjid
-    document.getElementById("btn-find-nearest").addEventListener("click", locateNearestMasjids);
-    document.getElementById("btn-locate-masjid").addEventListener("click", locateNearestMasjids);
+    document.getElementById("btn-find-nearest").addEventListener("click", () => locateNearestMasjids(false));
+    document.getElementById("btn-locate-masjid").addEventListener("click", () => locateNearestMasjids(false));
 
     // Qibla
     document.getElementById("btn-enable-compass").addEventListener("click", enableCompassSensor);
@@ -1220,15 +1398,13 @@
       if (!navigator.geolocation) return;
       navigator.geolocation.getCurrentPosition((pos) => {
         userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        updateQiblaView();
-        showToast(t("located_ok"));
-      }, () => showToast(t("located_fallback")));
+        updateQiblaView(); showToast(t("located_ok"));
+      }, () => showToast(t("loc_denied")));
     });
-    document.getElementById("qibla-sim-slider").addEventListener("input", (e) => {
-      applyCompassRotation(Number(e.target.value));
-    });
+    document.getElementById("qibla-sim-slider").addEventListener("input", (e) => applyCompassRotation(Number(e.target.value)));
+    wireCompassDrag();
 
-    // 99 Names
+    // Names
     document.getElementById("names-chips").addEventListener("click", (e) => {
       const chip = e.target.closest("[data-name-chip]");
       if (!chip) return;
@@ -1239,17 +1415,14 @@
     });
     document.getElementById("names-list").addEventListener("click", (e) => {
       const card = e.target.closest("[data-open-name]");
-      if (!card) return;
-      openNameModal(Number(card.dataset.openName));
+      if (card) openNameModal(Number(card.dataset.openName));
     });
 
     // Duas
     document.getElementById("duas-categories").addEventListener("click", (e) => {
       const chip = e.target.closest("[data-dua-cat]");
       if (!chip) return;
-      currentDuaCat = chip.dataset.duaCat;
-      renderDuaCats();
-      renderDuas();
+      currentDuaCat = chip.dataset.duaCat; renderDuaCats(); renderDuas();
     });
     document.getElementById("duas-list").addEventListener("click", (e) => {
       const bm = e.target.closest("[data-bm-dua]");
@@ -1266,119 +1439,72 @@
     document.getElementById("tasbeh-presets").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-tasbeh-preset]");
       if (!btn) return;
-      state.tasbeh.presetIdx = Number(btn.dataset.tasbehPreset);
-      state.tasbeh.count = 0;
+      state.tasbeh.presetIdx = Number(btn.dataset.tasbehPreset); state.tasbeh.count = 0;
       saveState(); renderTasbeh();
     });
     document.querySelectorAll(".target-pills .pill-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.tasbeh.target = Number(btn.dataset.target);
-        saveState(); renderTasbeh();
-      });
+      btn.addEventListener("click", () => { state.tasbeh.target = Number(btn.dataset.target); saveState(); renderTasbeh(); });
     });
-    document.getElementById("btn-tasbeh-sound").addEventListener("click", () => {
-      state.tasbeh.sound = !state.tasbeh.sound;
-      saveState(); renderTasbeh();
-    });
+    document.getElementById("btn-tasbeh-sound").addEventListener("click", () => { state.tasbeh.sound = !state.tasbeh.sound; saveState(); renderTasbeh(); });
     document.getElementById("btn-tasbeh-reset").addEventListener("click", () => {
       if (!confirm(t("tasbeh_reset_confirm"))) return;
-      state.tasbeh.count = 0;
-      state.tasbeh.rounds = 0;
-      saveState(); renderTasbeh();
+      state.tasbeh.count = 0; state.tasbeh.rounds = 0; saveState(); renderTasbeh();
     });
 
     // Qazo
     document.getElementById("qazo-list").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-qazo-key]");
       if (!btn) return;
-      const k = btn.dataset.qazoKey;
-      const delta = Number(btn.dataset.qazoDelta);
-      state.qazo[k] = Math.max(0, (state.qazo[k] || 0) + delta);
-      vibrate(12);
-      saveState(); renderQazo();
+      state.qazo[btn.dataset.qazoKey] = Math.max(0, (state.qazo[btn.dataset.qazoKey] || 0) + Number(btn.dataset.qazoDelta));
+      vibrate(10); saveState(); renderQazo();
     });
-    document.getElementById("btn-qazo-plus-day").addEventListener("click", () => {
-      QAZO_KEYS.forEach((k) => { state.qazo[k] = (state.qazo[k] || 0) + 1; });
-      vibrate(20); saveState(); renderQazo();
-    });
-    document.getElementById("btn-qazo-minus-day").addEventListener("click", () => {
-      QAZO_KEYS.forEach((k) => { state.qazo[k] = Math.max(0, (state.qazo[k] || 0) - 1); });
-      vibrate(15); saveState(); renderQazo();
-    });
+    document.getElementById("btn-qazo-plus-day").addEventListener("click", () => { QAZO_KEYS.forEach((k) => { state.qazo[k] = (state.qazo[k] || 0) + 1; }); saveState(); renderQazo(); });
+    document.getElementById("btn-qazo-minus-day").addEventListener("click", () => { QAZO_KEYS.forEach((k) => { state.qazo[k] = Math.max(0, (state.qazo[k] || 0) - 1); }); saveState(); renderQazo(); });
     document.getElementById("btn-qazo-calc-add").addEventListener("click", () => {
       const val = parseInt(document.getElementById("qazo-calc-days").value, 10);
       if (!val || val < 1) return;
       QAZO_KEYS.forEach((k) => { state.qazo[k] = (state.qazo[k] || 0) + val; });
-      document.getElementById("qazo-calc-days").value = "";
-      saveState(); renderQazo();
-      showToast(`+${val} ${t("day_short")}`);
+      document.getElementById("qazo-calc-days").value = ""; saveState(); renderQazo();
     });
     document.getElementById("btn-qazo-reset").addEventListener("click", () => {
       if (!confirm(t("qazo_reset_confirm"))) return;
-      QAZO_KEYS.forEach((k) => { state.qazo[k] = 0; });
-      saveState(); renderQazo();
+      QAZO_KEYS.forEach((k) => { state.qazo[k] = 0; }); saveState(); renderQazo();
     });
 
     // Settings
     document.getElementById("lang-grid").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-lang]");
       if (!btn) return;
-      state.lang = btn.dataset.lang;
-      saveState();
-      applyTranslations();
-      renderSettings();
+      state.lang = btn.dataset.lang; saveState(); applyTranslations(); renderSettings();
     });
-    document.getElementById("toggle-dark-mode").addEventListener("change", (e) => {
-      state.theme = e.target.checked ? "dark" : "light";
-      saveState(); applyTheme();
-    });
-    document.getElementById("row-theme-toggle").addEventListener("click", () => {
-      state.theme = state.theme === "dark" ? "light" : "dark";
-      saveState(); applyTheme();
-    });
+    document.getElementById("toggle-dark-mode").addEventListener("change", (e) => { state.theme = e.target.checked ? "dark" : "light"; saveState(); applyTheme(); });
+    document.getElementById("row-theme-toggle").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; saveState(); applyTheme(); });
     document.getElementById("btn-share-app").addEventListener("click", handleShareApp);
-    document.getElementById("btn-open-bookmarks").addEventListener("click", () => {
-      prevScreenForBookmarks = "settings";
-      openScreen("bookmarks");
-    });
+    document.getElementById("btn-open-bookmarks").addEventListener("click", () => { prevScreenForBookmarks = "settings"; openScreen("bookmarks"); });
     document.getElementById("btn-bookmarks-back").addEventListener("click", () => openScreen(prevScreenForBookmarks));
     document.getElementById("select-city").addEventListener("change", (e) => {
-      state.cityId = e.target.value;
-      saveState();
-      updateHomeHeader();
-      updateQiblaView();
+      state.cityId = e.target.value; saveState(); syncCityPrayerTimes(); updateHomeHeader(); updateQiblaView();
     });
 
-    // Bookmarks list actions
+    // Bookmarks
     document.getElementById("bookmarks-list").addEventListener("click", (e) => {
       const del = e.target.closest("[data-bm-del]");
-      if (del) {
-        state.bookmarks = state.bookmarks.filter((b) => b.id !== del.dataset.bmDel);
-        saveState(); renderBookmarks(); updateBookmarksCountLabel();
-        return;
-      }
+      if (del) { state.bookmarks = state.bookmarks.filter((b) => b.id !== del.dataset.bmDel); saveState(); renderBookmarks(); updateBookmarksCountLabel(); return; }
       const openBtn = e.target.closest("[data-bm-open]");
       if (openBtn) {
         const bm = state.bookmarks.find((b) => b.id === openBtn.dataset.bmOpen);
         if (!bm) return;
         if (bm.type === "surah") openSurah(bm.surah);
         else if (bm.type === "ayah") openSurah(bm.surah, bm.ayah);
-        else if (bm.type === "dua") {
-          currentDuaCat = "all";
-          document.getElementById("duas-search").value = String(bm.dua);
-          openScreen("duas");
-        }
+        else if (bm.type === "dua") { currentDuaCat = "all"; document.getElementById("duas-search").value = String(bm.dua); openScreen("duas"); }
       }
     });
 
-    // Modal close
+    // Modal
     document.getElementById("modal-close").addEventListener("click", closeModal);
-    document.getElementById("modal-overlay").addEventListener("click", (e) => {
-      if (e.target.id === "modal-overlay") closeModal();
-    });
+    document.getElementById("modal-overlay").addEventListener("click", (e) => { if (e.target.id === "modal-overlay") closeModal(); });
   }
 
-  /* ==================== INIT ==================== */
   function init() {
     renderNamesChips();
     renderDuaCats();
@@ -1386,12 +1512,9 @@
     applyTranslations();
     bindEvents();
     updateHomeHeader();
+    syncCityPrayerTimes();
     setInterval(updateHomeHeader, 1000);
-
-    // Register service worker for offline PWA shell
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    }
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 
   document.addEventListener("DOMContentLoaded", init);
