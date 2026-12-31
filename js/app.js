@@ -1554,7 +1554,11 @@
     updateHomeHeader();
     syncCityPrayerTimes();
     setInterval(updateHomeHeader, 1000);
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js?v=4").then((reg) => {
+        if (reg && reg.update) reg.update();
+      }).catch(() => {});
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);
