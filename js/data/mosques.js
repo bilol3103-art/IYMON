@@ -1,0 +1,28 @@
+/* Curated Mosque Database (Offline fallback for Uzbekistan major cities) + Overpass Live Search */
+window.IYMON_MOSQUES = [
+  { name: "Minor masjidi", city: "Toshkent", addr: "Yunusobod tumani, Kichik halqa yo'li", lat: 41.3374, lng: 69.2747 },
+  { name: "Hazrati Imom (Hastimom) jome masjidi", city: "Toshkent", addr: "Olmazor tumani, Zarqaynar ko'chasi", lat: 41.3371, lng: 69.2398 },
+  { name: "Shayx Zayniddin (Ko'kcha) masjidi", city: "Toshkent", addr: "Shayxontohur tumani, Ko'kcha", lat: 41.3204, lng: 69.2054 },
+  { name: "Xo'ja Ahror Valiy masjidi", city: "Toshkent", addr: "Shayxontohur tumani, Chorsu", lat: 41.3249, lng: 69.2367 },
+  { name: "Islom ota jome masjidi", city: "Toshkent", addr: "Yashnobod tumani, Farg'ona yo'li", lat: 41.2816, lng: 69.3071 },
+  { name: "Novza jome masjidi", city: "Toshkent", addr: "Chilonzor tumani, Bunyodkor shoh ko'chasi", lat: 41.2889, lng: 69.2225 },
+  { name: "Rakat jome masjidi", city: "Toshkent", addr: "Yakkasaroy tumani, Askiya ko'chasi", lat: 41.2855, lng: 69.2572 },
+  { name: "Kukaldosh madrasasi masjidi", city: "Toshkent", addr: "Shayxontohur tumani, Chorsu maydoni", lat: 41.3242, lng: 69.2371 },
+  { name: "To'xtaboy jome masjidi", city: "Toshkent", addr: "Olmazor tumani, Forobiy ko'chasi", lat: 41.3418, lng: 69.2244 },
+  { name: "Mirza Yusuf (Bodomzor) masjidi", city: "Toshkent", addr: "Yunusobod tumani, Bodomzor", lat: 41.3458, lng: 69.2861 },
+  { name: "Shayx Muhammad Sodiq Muhammad Yusuf masjidi", city: "Toshkent", addr: "Chilonzor tumani, So'galli ota ko'chasi", lat: 41.2699, lng: 69.1886 },
+  { name: "Bibi-Xonim masjidi", city: "Samarqand", addr: "Samarqand shahri, Tashkent ko'chasi", lat: 39.6606, lng: 66.9793 },
+  { name: "Hazrat Xizr masjidi", city: "Samarqand", addr: "Samarqand shahri, Shohi Zinda yonida", lat: 39.6626, lng: 66.9844 },
+  { name: "Imom al-Buxoriy jome masjidi", city: "Samarqand", addr: "Payariq tumani, Xartang qishlog'i", lat: 39.8114, lng: 66.9421 },
+  { name: "Masjidi Kalon", city: "Buxoro", addr: "Buxoro shahri, Poi-Kalon majmuasi", lat: 39.7760, lng: 64.4148 },
+  { name: "Bolo-Hovuz masjidi", city: "Buxoro", addr: "Buxoro shahri, Ark ro'parasida", lat: 39.7777, lng: 64.4063 },
+  { name: "Devonaboy jome masjidi", city: "Andijon", addr: "Andijon shahri, Navoiy ko'chasi", lat: 40.7834, lng: 72.3508 },
+  { name: "Ota Qo'zi jome masjidi", city: "Namangan", addr: "Namangan shahri, Markaz", lat: 41.0005, lng: 71.6710 },
+  { name: "Jome masjidi (Qo'qon)", city: "Farg'ona", addr: "Qo'qon shahri, Chorsu", lat: 40.5335, lng: 70.9347 },
+  { name: "Juma masjidi (Ichan-Qal'a)", city: "Urganch / Xiva", addr: "Xiva shahri, Ichan-Qal'a", lat: 41.3782, lng: 60.3596 },
+  { name: "Ko'k Gumbaz masjidi", city: "Qarshi", addr: "Shahrisabz shahri, Markaz", lat: 39.0558, lng: 66.8277 },
+  { name: "Hakim at-Termiziy masjidi", city: "Termiz", addr: "Termiz tumani, Amudaryo bo'yi", lat: 37.2698, lng: 67.1903 },
+  { name: "Imom eshon Muhammad masjidi", city: "Nukus", addr: "Nukus shahri, Markaz", lat: 42.4601, lng: 59.6105 },
+  { name: "Xo'ja Nuriddin masjidi", city: "Jizzax", addr: "Jizzax shahri, Markaz", lat: 40.1201, lng: 67.8482 },
+  { name: "Alisher Navoiy jome masjidi", city: "Navoiy", addr: "Navoiy shahri, Markaz", lat: 40.0955, lng: 65.3775 }
+];
