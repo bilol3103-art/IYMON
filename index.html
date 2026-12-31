@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="uz" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b4f9c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="IYMON — Qur'on, Namoz vaqtlari, Masjidlar, Qibla, Allohning 99 ismi, 100 ta duo, Tasbeh va Qazo hisoblagich" />
+  <title>IYMON</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+
+    <!-- ==================== HOME SCREEN ==================== -->
+    <section id="screen-home" class="screen screen-home active" aria-label="Asosiy ekran">
+      <!-- Top Blue Header -->
+      <header class="home-header">
+        <div class="header-pattern" aria-hidden="true"></div>
+
+        <!-- Top-right Settings Gear Icon -->
+        <button id="btn-open-settings" class="header-settings-btn" type="button" aria-label="Sozlamalar" title="Sozlamalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+
+        <div class="home-header-body">
+          <!-- LEFT: Circular Prayer Time Ring (Moved from right to left) -->
+          <div class="prayer-ring-wrap" id="prayer-ring-trigger" role="button" tabindex="0" aria-label="Keyingi namoz vaqti">
+            <svg class="prayer-ring-svg" viewBox="0 0 160 160">
+              <circle class="prayer-ring-track" cx="80" cy="80" r="68"></circle>
+              <circle id="prayer-ring-progress" class="prayer-ring-progress" cx="80" cy="80" r="68"></circle>
+              <circle id="prayer-ring-dot" class="prayer-ring-dot" cx="80" cy="12" r="5"></circle>
+            </svg>
+            <div class="prayer-ring-content">
+              <span id="next-prayer-name" class="next-prayer-name">Xufton</span>
+              <span id="next-prayer-time" class="next-prayer-time">18:25</span>
+              <span id="next-prayer-countdown" class="next-prayer-countdown">- 00:48:18</span>
+            </div>
+          </div>
+
+          <!-- RIGHT: All 5 Daily Prayers Checklist (Prayed / Missed -> Qazo) -->
+          <div class="prayer-checklist-panel">
+            <div id="prayer-checklist" class="prayer-checklist" role="group" aria-label="Bugungi namozlar"></div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Middle Grid: 7 Modules (No bottom bar!) -->
+      <main class="home-main">
+        <div class="home-grid">
+          <!-- Row 1 -->
+          <button class="tile-btn" data-open="quran" type="button">
+            <span class="tile-circle">
+              <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+                <path d="M32 16c-5-4-13-6-22-6-1.1 0-2 .9-2 2v25c0 1.1.9 2 2 2 8.2 0 15.6 1.8 20.6 5.2.8.6 2 .6 2.8 0C38.4 40.8 45.8 39 54 39c1.1 0 2-.9 2-2V12c0-1.1-.9-2-2-2-9 0-17 2-22 6zm-2 23.1c-4.7-2.6-11.1-4.1-18-4.1V14.1c7.2.2 13.7 1.8 18 5v20zm22-4.1c-6.9 0-13.3 1.5-18 4.1v-20c4.3-3.2 10.8-4.8 18-5V35z"/>
+                <path d="M18 46l14 8 14-8-3-3-11 6.3L21 43l-3 3z"/>
+                <path d="M15 56l7-4.5-3.2-2.6L11 54l4 2zm34 0l4-2-7.8-5.1-3.2 2.6L49 56z"/>
+                <path d="M19 20h7v2.4h-7zm0 5h7v2.4h-7zm19-5h7v2.4h-7zm0 5h7v2.4h-7z"/>
+              </svg>
+            </span>
+            <span class="tile-label" data-i18n="tile_quran">QUR'ON</span>
+          </button>
+
+          <button class="tile-btn" data-open="masjid" type="button">
+            <span class="tile-circle">
+              <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+                <path d="M32 10l1.8 4.4L38 15l-3.3 2.7 1 4.3L32 19.6 28.3 22l1-4.3L26 15l4.2-.6L32 10z" opacity="0.25"/>
+                <path d="M47.8 24.4c1.3 3.1 2 6.5 2 10.1 0 11.4-8.3 20.6-17.8 20.6s-17.8-9.2-17.8-20.6c0-3.6.7-7 2-10.1C11.3 28.4 8 34.4 8 41.2 8 52.8 18.7 59 32 59s24-6.2 24-17.8c0-6.8-3.3-12.8-8.2-16.8z"/>
+                <path d="M32 15c.9 0 1.6.7 1.6 1.6v2.2c1.1.3 1.9 1.3 1.9 2.5 0 1.2-.8 2.2-1.9 2.5v1.4c5 2.5 8.9 7.3 8.9 12.6H45v5H19v-5h.5c0-5.3 3.9-10.1 8.9-12.6v-1.4c-1.1-.3-1.9-1.3-1.9-2.5 0-1.2.8-2.2 1.9-2.5v-2.2c0-.9.7-1.6 1.6-1.6h2z"/>
+              </svg>
+            </span>
+            <span class="tile-label" data-i18n="tile_masjid">MASJID</span>
+          </button>
+
+          <button class="tile-btn" data-open="qibla" type="button">
+            <span class="tile-circle">
+              <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+                <path d="M32 6C17.6 6 6 17.6 6 32s11.6 26 26 26 26-11.6 26-26S46.4 6 32 6zm0 47c-11.6 0-21-9.4-21-21s9.4-21 21-21 21 9.4 21 21-9.4 21-21 21z"/>
+                <path d="M32 13v4m0 30v4M13 32h4m30 0h4" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                <polygon points="32,16 37,24 27,24"/>
+                <path d="M22 27l10-4 10 4v13l-10 4-10-4V27z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>
+                <path d="M22 32l10 3.5L42 32" fill="none" stroke="currentColor" stroke-width="2.6"/>
+                <rect x="29" y="37" width="4" height="5" rx="0.5"/>
+              </svg>
+            </span>
+            <span class="tile-label" data-i18n="tile_qibla">QIBLA</span>
+          </button>
+
+          <!-- Row 2 -->
+          <button class="tile-btn" data-open="names" type="button">
+            <span class="tile-circle">
+              <span class="tile-99" aria-hidden="true">٩٩</span>
+            </span>
+            <span class="tile-label" data-i18n="tile_names">ALLOH</span>
+          </button>
+
+          <button class="tile-btn" data-open="duas" type="button">
+            <span class="tile-circle">
+              <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+                <circle cx="29" cy="14" r="5"/>
+                <path d="M24 21c2.5-1.5 6.8-1.2 9 .8l5.8 5.2 6.4-2.5c1.3-.5 2.7.2 3.1 1.5.4 1.3-.2 2.7-1.5 3.2l-7.5 3c-1.1.4-2.4.2-3.3-.6l-2.5-2.2-.8 9.6 8.3 2.7c1.6.5 2.6 2.1 2.4 3.8l-.6 5h5.7c1.4 0 2.5 1.1 2.5 2.5S50.4 55 49 55H17c-2.5 0-4.5-2-4.5-4.5 0-1.9 1.2-3.6 3-4.2l5.2-1.8 1.2-15.2c.2-3.5 1.1-6.5 2.1-8.3z"/>
+                <path d="M44 19c1.2-.5 2.5.1 2.9 1.3l.7 2.2c.3 1-.2 2.1-1.2 2.5l-1.5.5-2.4-5.2 1.5-1.3z"/>
+              </svg>
+            </span>
+            <span class="tile-label" data-i18n="tile_duas">DUOLAR</span>
+          </button>
+
+          <button class="tile-btn" data-open="tasbeh" type="button">
+            <span class="tile-circle">
+              <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+                <circle cx="32" cy="11" r="4"/>
+                <circle cx="21" cy="14" r="4"/>
+                <circle cx="14" cy="23" r="4"/>
+                <circle cx="14" cy="34" r="4"/>
+                <circle cx="20" cy="43" r="4"/>
+                <circle cx="43" cy="14" r="4"/>
+                <circle cx="50" cy="23" r="4"/>
+                <circle cx="50" cy="34" r="4"/>
+                <circle cx="44" cy="43" r="4"/>
+                <circle cx="32" cy="46" r="4.5"/>
+                <path d="M30 49h4l4 9-6-2.5L26 58l4-9z"/>
+              </svg>
+            </span>
+            <span class="tile-label" data-i18n="tile_tasbeh">TASBEH</span>
+          </button>
+
+          <!-- Row 3: Centered Qazo -->
+          <div class="tile-spacer" aria-hidden="true"></div>
+          <button class="tile-btn" data-open="qazo" type="button">
+            <span class="tile-circle">
+              <span id="home-qazo-badge" class="tile-badge hidden">0</span>
+              <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+                <rect x="19" y="10" width="26" height="44" rx="2.5" fill="none" stroke="currentColor" stroke-width="3.2"/>
+                <rect x="23" y="15" width="18" height="34" rx="1.5" fill="currentColor" opacity="0.16"/>
+                <path d="M32 20c-4.4 2.8-6.5 6.8-6.5 11.5V43h13V31.5c0-4.7-2.1-8.7-6.5-11.5z" fill="none" stroke="currentColor" stroke-width="2.6"/>
+                <path d="M22 6v4m5-4v4m5-4v4m5-4v4m5-4v4M22 54v4m5-4v4m5-4v4m5-4v4m5-4v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="tile-label" data-i18n="tile_qazo">QAZO</span>
+          </button>
+          <div class="tile-spacer" aria-hidden="true"></div>
+        </div>
+
+        <!-- Subtle Mosque Silhouette Background -->
+        <div class="mosque-bg" aria-hidden="true">
+          <svg viewBox="0 0 440 120" preserveAspectRatio="xMidYMax slice" fill="currentColor">
+            <rect x="18" y="34" width="12" height="86"/>
+            <polygon points="24,10 17,34 31,34"/>
+            <rect x="46" y="72" width="52" height="48"/>
+            <path d="M46 72c0-20 12-30 26-30s26 10 26 30z"/>
+            <rect x="128" y="18" width="14" height="102"/>
+            <polygon points="135,2 126,18 144,18"/>
+            <rect x="166" y="64" width="108" height="56"/>
+            <path d="M174 64c0-32 22-46 46-46s46 14 46 46z"/>
+            <rect x="219" y="6" width="2" height="14"/>
+            <circle cx="220" cy="6" r="3"/>
+            <rect x="298" y="22" width="14" height="98"/>
+            <polygon points="305,6 296,22 314,22"/>
+            <rect x="342" y="72" width="52" height="48"/>
+            <path d="M342 72c0-20 12-30 26-30s26 10 26 30z"/>
+            <rect x="410" y="34" width="12" height="86"/>
+            <polygon points="416,10 409,34 423,34"/>
+            <rect x="0" y="102" width="440" height="18"/>
+          </svg>
+        </div>
+      </main>
+    </section>
+
+    <!-- ==================== QUR'ON SCREEN ==================== -->
+    <section id="screen-quran" class="screen" aria-label="Qur'on">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="quran_title">Qur'oni Karim</h1>
+          <p id="quran-subtitle" data-i18n="quran_subtitle">114 sura • 30 juz</p>
+        </div>
+        <button class="icon-btn" id="btn-quran-bookmarks" type="button" aria-label="Xatcho'plar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+      </header>
+
+      <div class="sub-controls">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input id="quran-search" type="search" data-i18n-placeholder="quran_search_ph" placeholder="Sura yoki juz qidirish..." />
+          <button class="search-clear hidden" data-clear="quran-search" type="button" aria-label="Tozalash">×</button>
+        </div>
+        <div class="segmented-tabs" role="tablist">
+          <button class="seg-tab active" data-quran-tab="surahs" type="button" role="tab" data-i18n="tab_surahs">Suralar (114)</button>
+          <button class="seg-tab" data-quran-tab="juz" type="button" role="tab" data-i18n="tab_juz">Juzlar (30)</button>
+        </div>
+      </div>
+
+      <div id="quran-list" class="sub-scroll list-container"></div>
+    </section>
+
+    <!-- ==================== SURAH READER SCREEN ==================== -->
+    <section id="screen-surah-reader" class="screen" aria-label="Sura o'qish">
+      <header class="sub-header reader-header">
+        <button class="icon-btn back-btn" id="btn-reader-back" type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 id="reader-title">Al-Fotiha</h1>
+          <p id="reader-subtitle">Makkiy • 7 oyat</p>
+        </div>
+        <button class="icon-btn" id="btn-bookmark-surah" type="button" aria-label="Surani xatcho'plarga saqlash">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+      </header>
+
+      <!-- Top Reader Toolbar: Arabic & Translation Font Size + Book Mode -->
+      <div class="reader-toolbar">
+        <div class="font-control-group" title="Arabcha matn o'lchami">
+          <span class="fc-label" data-i18n="reader_ar">Arab</span>
+          <button class="fc-btn" id="btn-ar-dec" type="button" aria-label="Arabcha kichikroq">A-</button>
+          <span id="ar-size-val" class="fc-val">28</span>
+          <button class="fc-btn" id="btn-ar-inc" type="button" aria-label="Arabcha kattaroq">A+</button>
+        </div>
+
+        <div class="font-control-group" title="Tarjima matn o'lchami">
+          <span class="fc-label" data-i18n="reader_tr">Tarj</span>
+          <button class="fc-btn" id="btn-tr-dec" type="button" aria-label="Tarjima kichikroq">A-</button>
+          <span id="tr-size-val" class="fc-val">15</span>
+          <button class="fc-btn" id="btn-tr-inc" type="button" aria-label="Tarjima kattaroq">A+</button>
+        </div>
+
+        <button id="btn-book-mode" class="book-mode-btn" type="button" aria-pressed="false" title="Kitob ko'rinishi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+          </svg>
+          <span data-i18n="reader_book">Kitob</span>
+        </button>
+      </div>
+
+      <div id="reader-status" class="reader-status hidden"></div>
+      <div id="reader-content" class="sub-scroll reader-content"></div>
+
+      <!-- Reader Prev/Next Footer -->
+      <div class="reader-nav-bar">
+        <button id="btn-prev-surah" class="reader-nav-btn" type="button">← <span data-i18n="prev">Oldingi</span></button>
+        <button id="btn-toggle-trans" class="reader-nav-pill" type="button" data-i18n="toggle_translation">Tarjima</button>
+        <button id="btn-next-surah" class="reader-nav-btn" type="button"><span data-i18n="next">Keyingi</span> →</button>
+      </div>
+    </section>
+
+    <!-- ==================== MASJID SCREEN ==================== -->
+    <section id="screen-masjid" class="screen" aria-label="Masjidlar">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="masjid_title">Yaqin masjidlar</h1>
+          <p id="masjid-subtitle" data-i18n="masjid_subtitle">Joylashuv bo'yicha qidirish</p>
+        </div>
+        <button class="icon-btn" id="btn-locate-masjid" type="button" aria-label="Joylashuvni aniqlash" title="Joylashuvni aniqlash">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="sub-controls">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input id="masjid-search" type="search" data-i18n-placeholder="masjid_search_ph" placeholder="Masjid nomi yoki shahar..." />
+          <button class="search-clear hidden" data-clear="masjid-search" type="button" aria-label="Tozalash">×</button>
+        </div>
+        <button id="btn-find-nearest" class="primary-action-btn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span data-i18n="find_nearest_masjid">Eng yaqin masjidni topish</span>
+        </button>
+      </div>
+
+      <div id="masjid-content" class="sub-scroll list-container"></div>
+    </section>
+
+    <!-- ==================== QIBLA SCREEN ==================== -->
+    <section id="screen-qibla" class="screen" aria-label="Qibla">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="qibla_title">Qibla kompas</h1>
+          <p id="qibla-city-label">Toshkent</p>
+        </div>
+        <button class="icon-btn" id="btn-qibla-gps" type="button" aria-label="GPS">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="sub-scroll qibla-body">
+        <div id="qibla-status-pill" class="status-pill" data-i18n="qibla_hint">Telefonni tekis ushlang va Ka'ba yo'nalishiga buring</div>
+
+        <div class="compass-stage">
+          <div class="compass-pointer-top" aria-hidden="true"></div>
+          <div id="compass-dial" class="compass-dial">
+            <svg viewBox="0 0 300 300" class="compass-svg">
+              <circle cx="150" cy="150" r="142" class="cmp-outer"/>
+              <circle cx="150" cy="150" r="126" class="cmp-inner"/>
+              <g id="cmp-ticks"></g>
+              <text x="150" y="42" class="cmp-cardinal cmp-n">N</text>
+              <text x="259" y="156" class="cmp-cardinal">E</text>
+              <text x="150" y="272" class="cmp-cardinal">S</text>
+              <text x="41" y="156" class="cmp-cardinal">W</text>
+            </svg>
+            <div id="qibla-needle" class="qibla-needle">
+              <div class="needle-kaaba" title="Ka'ba">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <rect x="6" y="7" width="20" height="19" rx="2" fill="#0b1f3a"/>
+                  <rect x="6" y="12" width="20" height="3.2" fill="#fbbf24"/>
+                  <rect x="13" y="18" width="5" height="8" rx="0.5" fill="#fbbf24"/>
+                </svg>
+              </div>
+              <div class="needle-shaft"></div>
+            </div>
+            <div class="compass-hub"></div>
+          </div>
+        </div>
+
+        <div class="qibla-metrics">
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="qibla_angle">Qibla burchagi</span>
+            <strong id="qibla-angle-val">240°</strong>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label" data-i18n="qibla_distance">Ka'bagacha masofa</span>
+            <strong id="qibla-distance-val">3 534 km</strong>
+          </div>
+        </div>
+
+        <div class="qibla-controls">
+          <button id="btn-enable-compass" class="primary-action-btn" type="button" data-i18n="enable_sensor">Kompas sensorini yoqish</button>
+          <div class="manual-dial-box">
+            <label for="qibla-sim-slider" data-i18n="manual_heading">Qo'lda burish (kompyuter uchun):</label>
+            <div class="slider-row">
+              <input id="qibla-sim-slider" type="range" min="0" max="359" value="0" />
+              <span id="qibla-heading-val">0°</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 99 NAMES OF ALLAH SCREEN ==================== -->
+    <section id="screen-names" class="screen" aria-label="Allohning 99 ismi">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="names_title">Allohning 99 ismi</h1>
+          <p data-i18n="names_subtitle">Asmaul Husna • Aqlli qidiruv</p>
+        </div>
+        <div class="header-spacer"></div>
+      </header>
+
+      <div class="sub-controls">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input id="names-search" type="search" data-i18n-placeholder="names_search_ph" placeholder="Masalan: menga pul boylik kerak..." />
+          <button class="search-clear hidden" data-clear="names-search" type="button" aria-label="Tozalash">×</button>
+        </div>
+        <div class="quick-chips" id="names-chips"></div>
+      </div>
+
+      <div id="names-list" class="sub-scroll names-grid-wrap"></div>
+    </section>
+
+    <!-- ==================== 100 DUAS SCREEN ==================== -->
+    <section id="screen-duas" class="screen" aria-label="100 ta duo">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="duas_title">100 ta kerakli duo</h1>
+          <p id="duas-subtitle" data-i18n="duas_subtitle">Kundalik va Qur'oniy duolar</p>
+        </div>
+        <div class="header-spacer"></div>
+      </header>
+
+      <div class="sub-controls">
+        <div class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input id="duas-search" type="search" data-i18n-placeholder="duas_search_ph" placeholder="Duo qidirish (rizq, shifo, safar...)" />
+          <button class="search-clear hidden" data-clear="duas-search" type="button" aria-label="Tozalash">×</button>
+        </div>
+        <div class="quick-chips" id="duas-categories"></div>
+      </div>
+
+      <div id="duas-list" class="sub-scroll list-container"></div>
+    </section>
+
+    <!-- ==================== TASBEH SCREEN ==================== -->
+    <section id="screen-tasbeh" class="screen" aria-label="Tasbeh">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="tasbeh_title">Tasbeh</h1>
+          <p data-i18n="tasbeh_subtitle">Elektron zikr hisoblagich</p>
+        </div>
+        <button class="icon-btn" id="btn-tasbeh-sound" type="button" aria-label="Ovoz">
+          <svg id="tasbeh-sound-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="sub-scroll tasbeh-body">
+        <div class="tasbeh-zikr-scroll" id="tasbeh-presets"></div>
+
+        <div class="tasbeh-current-card">
+          <div id="tasbeh-arabic" class="tasbeh-arabic">سُبْحَانَ اللَّهِ</div>
+          <div id="tasbeh-zikr-name" class="tasbeh-zikr-name">Subhanalloh</div>
+          <div id="tasbeh-zikr-meaning" class="tasbeh-zikr-meaning">Alloh barcha nuqsonlardan pokdir</div>
+        </div>
+
+        <div class="tasbeh-stats-row">
+          <div class="t-stat"><span data-i18n="tasbeh_round">Davr</span><strong id="tasbeh-rounds">0</strong></div>
+          <div class="t-stat"><span data-i18n="tasbeh_target">Maqsad</span><strong id="tasbeh-target-display">33</strong></div>
+          <div class="t-stat"><span data-i18n="tasbeh_total">Jami</span><strong id="tasbeh-total">0</strong></div>
+        </div>
+
+        <button id="tasbeh-tap-btn" class="tasbeh-tap-ring" type="button" aria-label="Zikr sanash">
+          <svg viewBox="0 0 220 220" class="tasbeh-ring-svg">
+            <circle cx="110" cy="110" r="96" class="t-ring-track"/>
+            <circle id="tasbeh-ring-progress" cx="110" cy="110" r="96" class="t-ring-progress"/>
+          </svg>
+          <div class="tasbeh-tap-inner">
+            <span id="tasbeh-count" class="tasbeh-count">0</span>
+            <span class="tasbeh-tap-hint" data-i18n="tasbeh_tap">Bosing</span>
+          </div>
+        </button>
+
+        <div class="tasbeh-controls-row">
+          <div class="target-pills" role="group" aria-label="Maqsad soni">
+            <button class="pill-btn active" data-target="33" type="button">33</button>
+            <button class="pill-btn" data-target="99" type="button">99</button>
+            <button class="pill-btn" data-target="100" type="button">100</button>
+            <button class="pill-btn" data-target="0" type="button">∞</button>
+          </div>
+          <button id="btn-tasbeh-reset" class="reset-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span data-i18n="reset">Nolga</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== QAZO SCREEN ==================== -->
+    <section id="screen-qazo" class="screen" aria-label="Qazo namozlar">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="qazo_title">Qazo namozlar</h1>
+          <p data-i18n="qazo_subtitle">O'qilmagan namozlar hisobi</p>
+        </div>
+        <button class="icon-btn" id="btn-qazo-reset" type="button" aria-label="Tozalash" title="Tozalash">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14H6L5 6"/><path d="M9 6V4h6v2"/></svg>
+        </button>
+      </header>
+
+      <div class="sub-scroll list-container">
+        <div class="qazo-summary-card">
+          <div>
+            <span class="qazo-sum-label" data-i18n="qazo_total_label">Jami qazo namozlar</span>
+            <strong id="qazo-total-val" class="qazo-sum-num">0</strong>
+          </div>
+          <div class="qazo-day-actions">
+            <button id="btn-qazo-minus-day" class="qazo-day-btn" type="button">-1 <span data-i18n="day_short">kun</span></button>
+            <button id="btn-qazo-plus-day" class="qazo-day-btn primary" type="button">+1 <span data-i18n="day_short">kun</span></button>
+          </div>
+        </div>
+
+        <p class="helper-note" data-i18n="qazo_hint">Bosh sahifadagi o'ng tarafda namozni «o'qilmadi» deb belgilasangiz, avtomatik shu yerga qo'shiladi.</p>
+
+        <div id="qazo-list" class="qazo-list"></div>
+
+        <div class="calc-card">
+          <h3 data-i18n="qazo_calc_title">Tezkor hisoblash (kun bo'yicha)</h3>
+          <div class="calc-row">
+            <input id="qazo-calc-days" type="number" min="1" max="36500" placeholder="30" />
+            <button id="btn-qazo-calc-add" class="primary-action-btn compact" type="button" data-i18n="qazo_add_days">Qo'shish</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SETTINGS SCREEN ==================== -->
+    <section id="screen-settings" class="screen" aria-label="Sozlamalar">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" data-back type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="settings_title">Sozlamalar</h1>
+          <p data-i18n="settings_subtitle">Til, ko'rinish, ulashish va xatcho'plar</p>
+        </div>
+        <div class="header-spacer"></div>
+      </header>
+
+      <div class="sub-scroll list-container">
+        <!-- 1. Language Selector (4 languages) -->
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <span class="s-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            </span>
+            <div>
+              <h3 data-i18n="set_lang_title">Ilova tili</h3>
+              <p data-i18n="set_lang_desc">4 ta tildan birini tanlang</p>
+            </div>
+          </div>
+          <div class="lang-grid" id="lang-grid">
+            <button class="lang-btn" data-lang="uz" type="button">O'zbekcha</button>
+            <button class="lang-btn" data-lang="uz-cyrl" type="button">Ўзбекча</button>
+            <button class="lang-btn" data-lang="en" type="button">English</button>
+            <button class="lang-btn" data-lang="ru" type="button">Русский</button>
+          </div>
+        </div>
+
+        <!-- 2. Theme Toggle (Light / Dark) -->
+        <div class="settings-card settings-row-card" id="row-theme-toggle" role="button" tabindex="0">
+          <div class="settings-card-head">
+            <span class="s-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </span>
+            <div>
+              <h3 data-i18n="set_theme_title">Ko'rinish rejimi</h3>
+              <p id="theme-state-label" data-i18n="theme_light">Tongi ko'rinish (Yorug')</p>
+            </div>
+          </div>
+          <label class="switch" onclick="event.stopPropagation()">
+            <input id="toggle-dark-mode" type="checkbox" />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+
+        <!-- 3. Share / Invite -->
+        <button class="settings-card settings-row-card action-card" id="btn-share-app" type="button">
+          <div class="settings-card-head">
+            <span class="s-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            </span>
+            <div style="text-align:left">
+              <h3 data-i18n="set_share_title">Ulashish</h3>
+              <p data-i18n="set_share_desc">Do'stingizga havola yuborib taklif qiling</p>
+            </div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+
+        <!-- 4. Bookmarks -->
+        <button class="settings-card settings-row-card action-card" id="btn-open-bookmarks" type="button">
+          <div class="settings-card-head">
+            <span class="s-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+            </span>
+            <div style="text-align:left">
+              <h3 data-i18n="set_bookmarks_title">Xatcho'plar</h3>
+              <p id="bookmarks-count-label">0 ta saqlangan</p>
+            </div>
+          </div>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+
+        <!-- 5. City for Prayer Times -->
+        <div class="settings-card">
+          <div class="settings-card-head">
+            <span class="s-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <div>
+              <h3 data-i18n="set_city_title">Shahar (Namoz vaqtlari)</h3>
+              <p data-i18n="set_city_desc">Vaqtlarni aniq hisoblash uchun</p>
+            </div>
+          </div>
+          <select id="select-city" class="styled-select" aria-label="Shahar"></select>
+        </div>
+
+        <div class="app-about">
+          <strong>IYMON</strong> — v1.0
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== BOOKMARKS SCREEN ==================== -->
+    <section id="screen-bookmarks" class="screen" aria-label="Xatcho'plar">
+      <header class="sub-header">
+        <button class="icon-btn back-btn" id="btn-bookmarks-back" type="button" aria-label="Orqaga">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div class="sub-header-titles">
+          <h1 data-i18n="bookmarks_title">Xatcho'plar</h1>
+          <p data-i18n="bookmarks_subtitle">Saqlangan sura, oyat va duolar</p>
+        </div>
+        <div class="header-spacer"></div>
+      </header>
+      <div id="bookmarks-list" class="sub-scroll list-container"></div>
+    </section>
+
+    <!-- ==================== MODALS ==================== -->
+    <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet">
+        <div class="modal-handle"></div>
+        <button id="modal-close" class="modal-close" type="button" aria-label="Yopish">×</button>
+        <div id="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="./js/i18n.js"></script>
+  <script src="./js/prayer.js"></script>
+  <script src="./js/data/surahs.js"></script>
+  <script src="./js/data/names99.js"></script>
+  <script src="./js/data/duas100.js"></script>
+  <script src="./js/data/mosques.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
