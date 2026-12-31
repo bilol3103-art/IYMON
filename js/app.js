@@ -36,7 +36,7 @@
     cityId: "tashkent",
     prayerLog: {},
     qazo: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0, witr: 0 },
-    reminders: { fajr: "silent", dhuhr: "silent", asr: "silent", maghrib: "sound", isha: "silent" },
+    reminders: { fajr: "note", dhuhr: "note", asr: "note", maghrib: "sound", isha: "note" },
     lastTriggered: {},
     hasCustomAzan: false,
     arSize: 28,
@@ -192,6 +192,40 @@
     } catch {}
   }
 
+  function playIphoneNoteChime() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      const now = audioCtx.currentTime;
+
+      // Crisp iOS "Note"-style bell/mallet chime (clean harmonic decay, no distortion)
+      const hit = (freq, startOffset, vol, dur) => {
+        const partials = [
+          { mult: 1.0, gain: vol, decay: dur },
+          { mult: 2.0, gain: vol * 0.28, decay: dur * 0.52 },
+          { mult: 3.01, gain: vol * 0.1, decay: dur * 0.3 }
+        ];
+        partials.forEach(({ mult, gain: amp, decay }) => {
+          const osc = audioCtx.createOscillator();
+          const env = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq * mult, now + startOffset);
+          env.gain.setValueAtTime(0.0001, now + startOffset);
+          env.gain.linearRampToValueAtTime(amp, now + startOffset + 0.008);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + decay);
+          osc.connect(env);
+          env.connect(audioCtx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + decay + 0.02);
+        });
+      };
+
+      // Signature gentle single-note bell + soft harmonic sparkle (like iPhone Note)
+      hit(698.46, 0.0, 0.28, 0.72); // F5 fundamental
+      hit(1046.5, 0.16, 0.11, 0.55); // C6 soft tail shimmer
+    } catch {}
+  }
+
   function vibrate(ms = 16) {
     try { if (navigator.vibrate) navigator.vibrate(ms); } catch {}
   }
@@ -275,6 +309,8 @@
     document.getElementById("next-prayer-time").textContent = info.nextPrayer.time;
     document.getElementById("next-prayer-countdown").textContent = info.countdown;
     document.getElementById("prayer-source-tag").textContent = info.source === "islom.uz" ? "islom.uz" : (city.name[state.lang] || city.name.uz);
+    const cityBadge = document.getElementById("home-city-badge");
+    if (cityBadge) cityBadge.textContent = city.name[state.lang] || city.name.uz;
 
     const ring = document.getElementById("prayer-ring-progress");
     ring.style.strokeDasharray = `${RING_CIRC}`;
@@ -435,6 +471,7 @@
           <div class="rem-mode-group">
             <button type="button" class="rem-mode-btn ${mode === "off" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="off">${t("rem_off")}</button>
             <button type="button" class="rem-mode-btn ${mode === "silent" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="silent">${t("rem_silent")}</button>
+            <button type="button" class="rem-mode-btn ${mode === "note" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="note">${t("rem_note")}</button>
             <button type="button" class="rem-mode-btn ${mode === "sound" ? "active" : ""}" data-rem-key="${p.key}" data-rem-mode="sound">${t("rem_sound")}</button>
           </div>
         </div>
@@ -498,6 +535,7 @@
         if (window.Notification && Notification.permission === "granted") {
           try { new Notification("IYMON", { body: msg, silent: mode === "silent", icon: "./assets/icon.svg" }); } catch {}
         }
+        if (mode === "note") playIphoneNoteChime();
         if (mode === "sound") playAzanAudio();
       }
     });
@@ -1318,8 +1356,10 @@
       const btn = e.target.closest("[data-rem-key]");
       if (!btn) return;
       state.reminders[btn.dataset.remKey] = btn.dataset.remMode;
+      if (btn.dataset.remMode === "note") playIphoneNoteChime();
       saveState(); renderReminders();
     });
+    document.getElementById("btn-test-note").addEventListener("click", playIphoneNoteChime);
     document.getElementById("btn-play-azan").addEventListener("click", playAzanAudio);
     document.getElementById("input-azan-file").addEventListener("change", async (e) => {
       const file = e.target.files && e.target.files[0];
