@@ -1385,6 +1385,36 @@ button {
   font-weight: 600;
 }
 
+.qibla-sensor-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 5px 11px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  line-height: 1.4;
+  max-width: 100%;
+}
+
+.qibla-sensor-meta.warn {
+  background: var(--gold-bg);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.qibla-sensor-meta.ok {
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.qibla-sensor-meta.err {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .compass-stage {
   position: relative;
   width: 274px;
@@ -1410,6 +1440,12 @@ button {
   border-right: 8px solid transparent;
   border-top: 12px solid var(--accent);
   z-index: 4;
+  transition: border-top-color 0.2s ease, transform 0.2s ease;
+}
+
+.compass-stage.is-aligned .compass-pointer-top {
+  border-top-color: var(--success);
+  transform: translateX(-50%) scale(1.15);
 }
 
 .compass-dial {
@@ -1420,6 +1456,13 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-tile);
+  will-change: transform;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.compass-stage.is-aligned .compass-dial {
+  border-color: var(--success);
+  box-shadow: 0 0 0 4px var(--success-bg), var(--shadow-tile);
 }
 
 .compass-svg {
@@ -1472,6 +1515,7 @@ button {
   height: 85px;
   background: var(--accent);
   border-radius: 4px;
+  transition: background 0.2s ease;
 }
 
 .compass-hub {
@@ -1484,6 +1528,12 @@ button {
   border-radius: 50%;
   background: var(--accent);
   border: 2.5px solid var(--surface);
+  transition: background 0.2s ease;
+}
+
+.compass-stage.is-aligned .needle-shaft,
+.compass-stage.is-aligned .compass-hub {
+  background: var(--success);
 }
 
 .qibla-metrics {
@@ -1519,6 +1569,62 @@ button {
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.qibla-btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.qibla-btn-row .primary-action-btn {
+  flex: 1;
+}
+
+.qibla-calib-btn {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+}
+
+.calib-figure8-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 12px;
+}
+
+.calib-figure8-svg {
+  width: 180px;
+  height: 92px;
+}
+
+.calib-path-bg {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 6;
+}
+
+.calib-path-dot {
+  fill: var(--accent);
+}
+
+.calib-offset-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 14px;
+}
+
+.calib-offset-row input {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.calib-offset-row strong {
+  min-width: 48px;
+  text-align: right;
+  font-size: 13.5px;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .manual-dial-box {
