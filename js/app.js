@@ -39,6 +39,7 @@
     reminders: { fajr: "note", dhuhr: "note", asr: "note", maghrib: "sound", isha: "note" },
     lastTriggered: {},
     hasCustomAzan: false,
+    compassOffset: 0,
     arSize: 28,
     trSize: 15,
     bookMode: false,
@@ -59,7 +60,18 @@
   let userLocation = null;
   let userAddressText = "";
   let qiblaAngle = 240;
-  let currentHeading = 0;
+  let currentHeading = 0; // target raw heading (0..360)
+  let renderedHeading = 0; // smoothed display heading (unwrapped or 0..360)
+  let compassRafId = null;
+  let compassListening = false;
+  let compassManualOverride = false;
+  let compassSource = "none"; // "none" | "ios" | "android-abs" | "relative" | "https-error" | "denied" | "needs-perm" | "unsupported"
+  let compassAccuracy = null;
+  let compassHasAbsolute = false;
+  let compassFallbackTimer = null;
+  let compassAbsHandler = null;
+  let compassRelHandler = null;
+  let compassWasAligned = false;
   let mosquesList = [...window.IYMON_MOSQUES];
   let taqvimYear = new Date().getFullYear();
   let taqvimMonth = new Date().getMonth() + 1;
@@ -240,6 +252,10 @@
 
   /* ==================== NAVIGATION ==================== */
   function openScreen(name) {
+    if (currentScreen === "qibla" && name !== "qibla") {
+      stopCompassSensors();
+      stopCompassAnimation();
+    }
     document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
     const target = document.getElementById(`screen-${name}`);
     if (target) {
@@ -250,7 +266,12 @@
     if (name === "taqvim") loadAndRenderTaqvim(false);
     if (name === "reminders") renderReminders();
     if (name === "masjid") { renderMasjids(); if (!userLocation) locateNearestMasjids(true); }
-    if (name === "qibla") { updateQiblaView(); if (!userLocation) silentlyGetGPS(() => updateQiblaView()); }
+    if (name === "qibla") {
+      updateQiblaView();
+      startCompassAnimation();
+      initCompassOnOpen();
+      if (!userLocation) silentlyGetGPS(() => updateQiblaView());
+    }
     if (name === "names") renderNames();
     if (name === "duas") renderDuas();
     if (name === "tasbeh") renderTasbeh();
@@ -950,16 +971,199 @@
     );
   }
 
-  /* ==================== QIBLA COMPASS (WITH DRAG ROTATION FOR LAPTOP & SENSOR FOR PHONE) ==================== */
+  /* ==================== QIBLA COMPASS (iOS + ANDROID MAGNETIC SENSOR, SMOOTH RAF, CALIBRATION) ==================== */
+  function normalizeAngle(deg) {
+    return ((deg % 360) + 360) % 360;
+  }
+
+  function shortestAngleDelta(from, to) {
+    return ((to - from + 540) % 360) - 180;
+  }
+
+  function getScreenOrientationAngle() {
+    if (screen.orientation && typeof screen.orientation.angle === "number") {
+      return screen.orientation.angle;
+    }
+    if (typeof window.orientation === "number") {
+      return window.orientation;
+    }
+    return 0;
+  }
+
+  // Computes true magnetic heading (0 = North, 90 = East, 180 = South, 270 = West)
+  // using tilt compensation and screen orientation from W3C DeviceOrientation angles.
+  function computeTiltCompensatedHeading(alphaDeg, betaDeg, gammaDeg) {
+    const D2R = Math.PI / 180;
+    const screenAngle = getScreenOrientationAngle();
+    if (typeof betaDeg !== "number" || typeof gammaDeg !== "number" || isNaN(betaDeg) || isNaN(gammaDeg)) {
+      return normalizeAngle(360 - alphaDeg + screenAngle);
+    }
+    const alpha = alphaDeg * D2R;
+    const beta = betaDeg * D2R;
+    const gamma = gammaDeg * D2R;
+
+    const cA = Math.cos(alpha), sA = Math.sin(alpha);
+    const cB = Math.cos(beta), sB = Math.sin(beta);
+    const cG = Math.cos(gamma), sG = Math.sin(gamma);
+
+    let rX, rY;
+    // When phone is held mostly flat (|beta| < 50°), project top edge (+Y).
+    // When tilted upright (|beta| >= 50°), project back-camera direction (-Z).
+    if (Math.abs(betaDeg) < 50) {
+      rX = -sA * cB;
+      rY = cA * cB;
+    } else {
+      rX = -cA * sG - sA * sB * cG;
+      rY = -sA * sG + cA * sB * cG;
+    }
+
+    let heading = Math.atan2(rX, rY) * (180 / Math.PI);
+    return normalizeAngle(heading + screenAngle);
+  }
+
   function drawCompassTicks() {
     const g = document.getElementById("cmp-ticks");
     if (!g || g.children.length) return;
     let html = "";
     for (let i = 0; i < 72; i++) {
       const major = i % 9 === 0;
-      html += `<line x1="150" y1="${major ? 24 : 26}" x2="150" y2="${major ? 34 : 31}" stroke="${major ? "var(--accent)" : "var(--border)"}" stroke-width="${major ? 2 : 1}" transform="rotate(${i * 5} 150 150)"/>`;
+      html += `<line x1="150" y1="${major ? 22 : 26}" x2="150" y2="${major ? 34 : 31}" stroke="${major ? "var(--accent)" : "var(--border)"}" stroke-width="${major ? 2.2 : 1}" transform="rotate(${i * 5} 150 150)"/>`;
     }
     g.innerHTML = html;
+  }
+
+  function getEffectiveHeading() {
+    return normalizeAngle(currentHeading + (Number(state.compassOffset) || 0));
+  }
+
+  function updateQiblaMetaUI() {
+    const metaEl = document.getElementById("qibla-sensor-meta");
+    const enableBtn = document.getElementById("btn-enable-compass");
+    if (!metaEl) return;
+
+    const offset = Number(state.compassOffset) || 0;
+    const offsetStr = offset !== 0 ? ` • ${t("qibla_offset_badge").replace("{deg}", (offset > 0 ? "+" : "") + offset)}` : "";
+    let text = "";
+    let cls = "";
+
+    if (compassSource === "https-error") {
+      text = t("qibla_https_required");
+      cls = "err";
+    } else if (compassSource === "denied") {
+      text = t("qibla_permission_denied");
+      cls = "err";
+    } else if (compassSource === "needs-perm") {
+      text = t("qibla_permission_needed");
+      cls = "warn";
+    } else if (compassSource === "unsupported") {
+      text = t("sensor_unsupported");
+      cls = "warn";
+    } else if (compassManualOverride) {
+      text = t("qibla_manual_mode") + offsetStr;
+      cls = "warn";
+    } else if (compassSource === "ios") {
+      if (compassAccuracy != null && (compassAccuracy < 0 || compassAccuracy > 25)) {
+        text = t("qibla_calib_needed") + offsetStr;
+        cls = "warn";
+      } else {
+        const acc = compassAccuracy != null && compassAccuracy > 0
+          ? ` (${t("qibla_accuracy").replace("{deg}", Math.round(compassAccuracy))})`
+          : "";
+        text = `${t("qibla_sensor_ios")}${acc}${offsetStr}`;
+        cls = "ok";
+      }
+    } else if (compassSource === "android-abs") {
+      text = t("qibla_sensor_android") + offsetStr;
+      cls = "ok";
+    } else if (compassSource === "relative") {
+      text = t("qibla_sensor_relative") + offsetStr;
+      cls = "warn";
+    } else if (compassListening) {
+      text = t("qibla_waiting_sensor");
+      cls = "";
+    }
+
+    if (text) {
+      metaEl.textContent = text;
+      metaEl.className = `qibla-sensor-meta ${cls}`.trim();
+    } else {
+      metaEl.className = "qibla-sensor-meta hidden";
+    }
+
+    if (enableBtn) {
+      const isActiveLive = compassListening && !compassManualOverride &&
+        (compassSource === "ios" || compassSource === "android-abs" || compassSource === "relative");
+      enableBtn.textContent = isActiveLive ? t("qibla_sensor_restart") : t("enable_sensor");
+    }
+  }
+
+  function updateQiblaAlignmentUI(headingToUse) {
+    const stage = document.getElementById("compass-stage");
+    const pill = document.getElementById("qibla-status-pill");
+    const diff = shortestAngleDelta(headingToUse, qiblaAngle);
+    const absDiff = Math.abs(diff);
+
+    document.getElementById("qibla-heading-val").textContent = `${Math.round(headingToUse)}°`;
+    const slider = document.getElementById("qibla-sim-slider");
+    if (document.activeElement !== slider) {
+      slider.value = Math.round(headingToUse);
+    }
+
+    if (absDiff <= 5) {
+      pill.textContent = t("qibla_aligned");
+      pill.classList.add("aligned");
+      if (stage) stage.classList.add("is-aligned");
+      if (!compassWasAligned) {
+        compassWasAligned = true;
+        vibrate(22);
+      }
+    } else {
+      compassWasAligned = false;
+      pill.classList.remove("aligned");
+      if (stage) stage.classList.remove("is-aligned");
+      if (compassManualOverride || compassSource === "ios" || compassSource === "android-abs" || compassSource === "relative") {
+        const key = diff > 0 ? "qibla_turn_right" : "qibla_turn_left";
+        pill.textContent = t(key).replace("{deg}", Math.round(absDiff));
+      } else {
+        pill.textContent = t("qibla_hint");
+      }
+    }
+  }
+
+  function applyCompassDOM(headingDeg) {
+    const dial = document.getElementById("compass-dial");
+    const needle = document.getElementById("qibla-needle");
+    if (dial) dial.style.transform = `rotate(${(-headingDeg).toFixed(2)}deg)`;
+    if (needle) needle.style.transform = `rotate(${qiblaAngle.toFixed(2)}deg)`;
+  }
+
+  function stepCompassAnimation() {
+    if (currentScreen !== "qibla") {
+      compassRafId = null;
+      return;
+    }
+    const target = getEffectiveHeading();
+    const delta = shortestAngleDelta(renderedHeading, target);
+    if (Math.abs(delta) > 0.08) {
+      // Smooth low-pass shortest-arc interpolation (no 359° <-> 0° flip!)
+      renderedHeading = normalizeAngle(renderedHeading + delta * 0.2);
+      applyCompassDOM(renderedHeading);
+    }
+    compassRafId = requestAnimationFrame(stepCompassAnimation);
+  }
+
+  function startCompassAnimation() {
+    if (compassRafId != null) return;
+    renderedHeading = getEffectiveHeading();
+    applyCompassDOM(renderedHeading);
+    compassRafId = requestAnimationFrame(stepCompassAnimation);
+  }
+
+  function stopCompassAnimation() {
+    if (compassRafId != null) {
+      cancelAnimationFrame(compassRafId);
+      compassRafId = null;
+    }
   }
 
   function updateQiblaView() {
@@ -971,25 +1175,20 @@
     document.getElementById("qibla-city-label").textContent = userLocation ? "GPS" : (city.name[state.lang] || city.name.uz);
     document.getElementById("qibla-angle-val").textContent = `${Math.round(qiblaAngle)}°`;
     document.getElementById("qibla-distance-val").textContent = `${Math.round(dist).toLocaleString("ru-RU")} km`;
-    applyCompassRotation(currentHeading);
+    const eff = getEffectiveHeading();
+    applyCompassDOM(eff);
+    updateQiblaAlignmentUI(eff);
+    updateQiblaMetaUI();
   }
 
-  function applyCompassRotation(heading) {
-    currentHeading = ((heading % 360) + 360) % 360;
-    document.getElementById("compass-dial").style.transform = `rotate(${-currentHeading}deg)`;
-    document.getElementById("qibla-needle").style.transform = `rotate(${qiblaAngle}deg)`;
-    document.getElementById("qibla-heading-val").textContent = `${Math.round(currentHeading)}°`;
-    document.getElementById("qibla-sim-slider").value = Math.round(currentHeading);
-
-    const diff = Math.abs((((qiblaAngle - currentHeading) + 540) % 360) - 180);
-    const pill = document.getElementById("qibla-status-pill");
-    if (diff <= 5) {
-      pill.textContent = t("qibla_aligned");
-      pill.classList.add("aligned");
-    } else {
-      pill.textContent = t("qibla_hint");
-      pill.classList.remove("aligned");
+  function applyCompassRotation(heading, immediate = false) {
+    currentHeading = normalizeAngle(heading);
+    const eff = getEffectiveHeading();
+    if (immediate) {
+      renderedHeading = eff;
+      applyCompassDOM(eff);
     }
+    updateQiblaAlignmentUI(eff);
   }
 
   function wireCompassDrag() {
@@ -1007,47 +1206,220 @@
 
     stage.addEventListener("pointerdown", (e) => {
       dragging = true;
+      compassManualOverride = true;
       startAngle = pointerAngle(e);
       startHeading = currentHeading;
       stage.setPointerCapture(e.pointerId);
+      updateQiblaMetaUI();
     });
     stage.addEventListener("pointermove", (e) => {
       if (!dragging) return;
       const delta = pointerAngle(e) - startAngle;
-      applyCompassRotation(startHeading - delta);
+      applyCompassRotation(startHeading - delta, true);
     });
     stage.addEventListener("pointerup", () => { dragging = false; });
     stage.addEventListener("pointercancel", () => { dragging = false; });
   }
 
+  function stopCompassSensors() {
+    if (compassFallbackTimer) {
+      clearTimeout(compassFallbackTimer);
+      compassFallbackTimer = null;
+    }
+    if (compassAbsHandler) {
+      window.removeEventListener("deviceorientationabsolute", compassAbsHandler, true);
+      compassAbsHandler = null;
+    }
+    if (compassRelHandler) {
+      window.removeEventListener("deviceorientation", compassRelHandler, true);
+      compassRelHandler = null;
+    }
+    compassListening = false;
+  }
+
+  function attachCompassListeners(fromUserGesture) {
+    stopCompassSensors();
+    compassManualOverride = false;
+    compassHasAbsolute = false;
+    compassListening = true;
+
+    const onAbsolute = (e) => {
+      if (compassManualOverride) return;
+      if (typeof e.alpha === "number" && !isNaN(e.alpha)) {
+        compassHasAbsolute = true;
+        compassSource = "android-abs";
+        compassAccuracy = null;
+        const h = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
+        applyCompassRotation(h, false);
+        updateQiblaMetaUI();
+      }
+    };
+
+    const onRelativeOrIos = (e) => {
+      if (compassManualOverride) return;
+      // 1. iPhone / iPad Safari true magnetic heading
+      if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) {
+        compassHasAbsolute = true;
+        compassSource = "ios";
+        compassAccuracy = typeof e.webkitCompassAccuracy === "number" ? e.webkitCompassAccuracy : null;
+        applyCompassRotation(e.webkitCompassHeading, false);
+        updateQiblaMetaUI();
+        return;
+      }
+      // 2. Ignore relative event if true absolute magnetic event is already streaming
+      if (compassHasAbsolute) return;
+
+      if (typeof e.alpha === "number" && !isNaN(e.alpha)) {
+        if (e.absolute === true) {
+          compassHasAbsolute = true;
+          compassSource = "android-abs";
+        } else {
+          compassSource = "relative";
+        }
+        const h = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
+        applyCompassRotation(h, false);
+        updateQiblaMetaUI();
+      }
+    };
+
+    compassAbsHandler = onAbsolute;
+    compassRelHandler = onRelativeOrIos;
+
+    if ("ondeviceorientationabsolute" in window) {
+      window.addEventListener("deviceorientationabsolute", compassAbsHandler, true);
+    }
+    window.addEventListener("deviceorientation", compassRelHandler, true);
+    updateQiblaMetaUI();
+
+    compassFallbackTimer = setTimeout(() => {
+      if (currentScreen !== "qibla") return;
+      if (compassSource === "none" || !compassListening) {
+        compassSource = "unsupported";
+        updateQiblaMetaUI();
+        if (fromUserGesture) showToast(t("sensor_unsupported"));
+      } else if (fromUserGesture && (compassSource === "ios" || compassSource === "android-abs")) {
+        showToast(t("sensor_active"));
+      }
+    }, 1800);
+  }
+
+  function isSecureForSensors() {
+    if (typeof window.isSecureContext === "boolean") return window.isSecureContext;
+    const h = window.location.hostname;
+    return window.location.protocol === "https:" || h === "localhost" || h === "127.0.0.1";
+  }
+
+  function initCompassOnOpen() {
+    if (!isSecureForSensors()) {
+      compassSource = "https-error";
+      updateQiblaMetaUI();
+      return;
+    }
+    if (typeof window.DeviceOrientationEvent === "undefined") {
+      compassSource = "unsupported";
+      updateQiblaMetaUI();
+      return;
+    }
+    // iOS 13+ requires an explicit user gesture to request permission
+    if (typeof DeviceOrientationEvent.requestPermission === "function") {
+      if (compassSource === "ios") {
+        attachCompassListeners(false);
+      } else {
+        compassSource = "needs-perm";
+        updateQiblaMetaUI();
+      }
+      return;
+    }
+    // Android / non-iOS: start automatically when entering Qibla screen
+    attachCompassListeners(false);
+  }
+
   function enableCompassSensor() {
-    if (typeof DeviceOrientationEvent === "undefined") {
+    if (!isSecureForSensors()) {
+      compassSource = "https-error";
+      updateQiblaMetaUI();
+      showToast(t("qibla_https_required"));
+      return;
+    }
+    if (typeof window.DeviceOrientationEvent === "undefined") {
+      compassSource = "unsupported";
+      updateQiblaMetaUI();
       showToast(t("sensor_unsupported"));
       return;
     }
-    const startListening = () => {
-      let received = false;
-      const handler = (e) => {
-        const heading = e.webkitCompassHeading ?? (e.alpha != null ? 360 - e.alpha : null);
-        if (heading != null) {
-          received = true;
-          applyCompassRotation(heading);
-        }
-      };
-      window.addEventListener("deviceorientationabsolute", handler, true);
-      window.addEventListener("deviceorientation", handler, true);
-      setTimeout(() => {
-        if (!received) showToast(t("sensor_unsupported"));
-      }, 1500);
-      showToast(t("sensor_active"));
-    };
+    compassManualOverride = false;
     if (typeof DeviceOrientationEvent.requestPermission === "function") {
       DeviceOrientationEvent.requestPermission()
-        .then((res) => (res === "granted" ? startListening() : showToast(t("sensor_unsupported"))))
-        .catch(() => showToast(t("sensor_unsupported")));
+        .then((res) => {
+          if (res === "granted") {
+            attachCompassListeners(true);
+          } else {
+            compassSource = "denied";
+            updateQiblaMetaUI();
+            showToast(t("qibla_permission_denied"));
+          }
+        })
+        .catch(() => {
+          compassSource = "denied";
+          updateQiblaMetaUI();
+          showToast(t("qibla_permission_denied"));
+        });
     } else {
-      startListening();
+      attachCompassListeners(true);
     }
+  }
+
+  function openCalibrateModal() {
+    const curOff = Number(state.compassOffset) || 0;
+    const accLine = compassAccuracy != null && compassAccuracy > 0
+      ? `<p class="modal-sub" style="margin-bottom:8px;">${escapeHtml(t("qibla_accuracy").replace("{deg}", Math.round(compassAccuracy)))}</p>`
+      : "";
+    openModal(`
+      <h2 class="modal-title">${t("qibla_calibrate")}</h2>
+      <p class="modal-sub">${t("qibla_calib_title")}</p>
+      ${accLine}
+      <div class="calib-figure8-wrap" aria-hidden="true">
+        <svg viewBox="0 0 180 92" class="calib-figure8-svg">
+          <path id="calib-inf-path" class="calib-path-bg" d="M 90 46 C 65 10, 18 10, 18 46 C 18 82, 65 82, 90 46 C 115 10, 162 10, 162 46 C 162 82, 115 82, 90 46 Z" />
+          <circle r="7" class="calib-path-dot">
+            <animateMotion dur="2.6s" repeatCount="indefinite" path="M 90 46 C 65 10, 18 10, 18 46 C 18 82, 65 82, 90 46 C 115 10, 162 10, 162 46 C 162 82, 115 82, 90 46 Z" />
+          </circle>
+        </svg>
+      </div>
+      <div class="modal-text" style="margin-bottom:14px;">${t("qibla_calib_desc")}</div>
+      <label for="calib-offset-slider" style="display:block;font-size:12.5px;font-weight:600;color:var(--text-muted);">${t("qibla_calib_offset")}</label>
+      <div class="calib-offset-row">
+        <input id="calib-offset-slider" type="range" min="-180" max="180" value="${curOff}" />
+        <strong id="calib-offset-val">${curOff > 0 ? "+" : ""}${curOff}°</strong>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button id="btn-calib-reset" class="outline-btn" type="button">${t("qibla_calib_reset")}</button>
+        <button id="btn-calib-done" class="primary-action-btn compact" style="flex:1;" type="button">${t("qibla_calib_done")}</button>
+      </div>
+    `);
+
+    const slider = document.getElementById("calib-offset-slider");
+    const valEl = document.getElementById("calib-offset-val");
+    const applyOff = (v) => {
+      state.compassOffset = v;
+      valEl.textContent = `${v > 0 ? "+" : ""}${v}°`;
+      saveState();
+      const eff = getEffectiveHeading();
+      applyCompassDOM(eff);
+      updateQiblaAlignmentUI(eff);
+      updateQiblaMetaUI();
+    };
+    slider.addEventListener("input", (e) => applyOff(Number(e.target.value)));
+    document.getElementById("btn-calib-reset").addEventListener("click", () => {
+      slider.value = 0;
+      applyOff(0);
+    });
+    document.getElementById("btn-calib-done").addEventListener("click", () => {
+      closeModal();
+      if (!compassManualOverride && isSecureForSensors() && typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission !== "function") {
+        attachCompassListeners(false);
+      }
+    });
   }
 
   /* ==================== ALLOH (ALLOH #1 + 99 NAMES, SMART SEARCH) ==================== */
@@ -1434,15 +1806,31 @@
 
     // Qibla
     document.getElementById("btn-enable-compass").addEventListener("click", enableCompassSensor);
+    document.getElementById("btn-calibrate-qibla").addEventListener("click", openCalibrateModal);
     document.getElementById("btn-qibla-gps").addEventListener("click", () => {
-      if (!navigator.geolocation) return;
+      if (!navigator.geolocation) { showToast(t("loc_denied")); return; }
       navigator.geolocation.getCurrentPosition((pos) => {
         userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         updateQiblaView(); showToast(t("located_ok"));
-      }, () => showToast(t("loc_denied")));
+      }, () => showToast(t("loc_denied")), { enableHighAccuracy: true, timeout: 9000 });
     });
-    document.getElementById("qibla-sim-slider").addEventListener("input", (e) => applyCompassRotation(Number(e.target.value)));
+    document.getElementById("qibla-sim-slider").addEventListener("input", (e) => {
+      compassManualOverride = true;
+      const desiredEff = Number(e.target.value);
+      applyCompassRotation(desiredEff - (Number(state.compassOffset) || 0), true);
+      updateQiblaMetaUI();
+    });
     wireCompassDrag();
+    document.addEventListener("visibilitychange", () => {
+      if (currentScreen !== "qibla") return;
+      if (document.hidden) {
+        stopCompassSensors();
+        stopCompassAnimation();
+      } else {
+        startCompassAnimation();
+        if (!compassManualOverride) initCompassOnOpen();
+      }
+    });
 
     // Names
     document.getElementById("names-chips").addEventListener("click", (e) => {
@@ -1555,7 +1943,7 @@
     syncCityPrayerTimes();
     setInterval(updateHomeHeader, 1000);
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js?v=4").then((reg) => {
+      navigator.serviceWorker.register("./sw.js?v=5").then((reg) => {
         if (reg && reg.update) reg.update();
       }).catch(() => {});
     }
